@@ -117,7 +117,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     def end_session(response: Response, p: Principal) -> None:
         tokens.revoke(p.claims)
         response.delete_cookie(COOKIE, path="/")
-        
+
     # ---- routes ------------------------------------------------------------
     @app.get("/")
     def root() -> dict:
