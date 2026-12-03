@@ -87,3 +87,33 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         for k, v in SECURITY_HEADERS.items():
             response.headers[k] = v
         return response
+
+    # ---- authn / authz dependencies -------------------------------------
+    def current_user(request: Request) -> Principal:
+        token = request.cookies.get(COOKIE)
+        if not token:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        try:
+            claims = tokens.decode(token)
+        except TokenError:
+            raise HTTPException(status_code=401, detail="Not authenticated") from None
+        if request.method not in SAFE_METHODS:
+            supplied = request.headers.get("x-csrf-token", "")
+            if not hmac.compare_digest(supplied, claims["csrf"]):
+                raise HTTPException(status_code=403, detail="CSRF validation failed")
+        user = store.get_user(claims["sub"])
+        if user is None:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        # Role comes from the server-side store, not the token: changes apply immediately.
+        return Principal(user.username, user.role, bool(claims["mfa"]), claims)
+
+    def require_admin(p: Principal = Depends(current_user)) -> Principal:
+        if p.role != "admin":
+            raise HTTPException(status_code=403, detail="Forbidden")
+        if not p.mfa:  # privileged functions need a session that passed a second factor
+            raise HTTPException(status_code=403, detail="MFA required")
+        return p
+
+    def end_session(response: Response, p: Principal) -> None:
+        tokens.revoke(p.claims)
+        response.delete_cookie(COOKIE, path="/")
