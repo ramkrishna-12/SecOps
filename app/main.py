@@ -117,3 +117,114 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     def end_session(response: Response, p: Principal) -> None:
         tokens.revoke(p.claims)
         response.delete_cookie(COOKIE, path="/")
+        
+    # ---- routes ------------------------------------------------------------
+    @app.get("/")
+    def root() -> dict:
+        return {"service": "secure-devsecops-platform"}
+
+    @app.get("/healthz")  # liveness: the process is up
+    def healthz() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/readyz")  # readiness: dependencies reachable. Used by the ALB and by the deploy gate.
+    def readyz() -> dict:
+        if not store.ping():
+            raise HTTPException(status_code=503, detail="Not ready")
+        return {"status": "ready"}
+
+    @app.post("/auth/login")
+    def login(body: LoginIn, request: Request, response: Response) -> dict:
+        ip = request.client.host if request.client else "unknown"
+        username = body.username.lower()
+        try:
+            limiter.hit(f"ip:{ip}", settings.login_limit_per_ip, 60)
+            limiter.hit(f"user:{username}", settings.login_limit_per_user, 60)
+        except RateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=429, detail="Too many attempts", headers={"Retry-After": str(exc.retry_after)}
+            ) from None
+        user = store.get_user(username)
+        ok = passwords.verify(user.password_hash if user else passwords.dummy_hash, body.password)
+        if not (user and ok):
+            # Identical response for unknown user and wrong password (no enumeration).
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+        passed_mfa = False
+        if user.totp_enabled and user.totp_secret_enc:
+            if not body.otp:
+                raise HTTPException(status_code=401, detail="MFA code required")
+            try:
+                step = mfa.match_step(mfa.decrypt(user.totp_secret_enc), body.otp)
+            except MfaError:
+                raise HTTPException(status_code=401, detail="Invalid credentials") from None
+            if step is None or not store.consume_totp_step(user.username, step):  # replay-proof
+                raise HTTPException(status_code=401, detail="Invalid credentials")
+            passed_mfa = True
+        token, csrf = tokens.issue(username, mfa=passed_mfa)
+        response.set_cookie(
+            COOKIE, token, max_age=settings.jwt_ttl_seconds, httponly=True,
+            secure=settings.cookie_secure, samesite="strict", path="/",
+        )
+        return {"csrf_token": csrf, "expires_in": settings.jwt_ttl_seconds, "mfa": passed_mfa}
+
+    @app.post("/auth/logout", status_code=204)
+    def logout(response: Response, p: Principal = Depends(current_user)) -> Response:
+        end_session(response, p)
+        response.status_code = 204
+        return response
+
+    @app.post("/auth/mfa/enroll")
+    def mfa_enroll(p: Principal = Depends(current_user)) -> dict:
+        user = store.get_user(p.username)
+        if user is None or user.totp_enabled:
+            raise HTTPException(status_code=409, detail="MFA already enabled")
+        secret = mfa.new_secret()
+        store.set_pending_totp(p.username, mfa.encrypt(secret))
+        return {"secret": secret, "otpauth_uri": mfa.provisioning_uri(p.username, secret)}
+
+    @app.post("/auth/mfa/activate", status_code=204)
+    def mfa_activate(body: OtpIn, response: Response, p: Principal = Depends(current_user)) -> Response:
+        try:
+            limiter.hit(f"mfa:{p.username}", settings.login_limit_per_user, 60)
+        except RateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=429, detail="Too many attempts", headers={"Retry-After": str(exc.retry_after)}
+            ) from None
+        user = store.get_user(p.username)
+        if user is None or user.totp_enabled or not user.totp_secret_enc:
+            raise HTTPException(status_code=409, detail="No pending MFA enrollment")
+        try:
+            step = mfa.match_step(mfa.decrypt(user.totp_secret_enc), body.code)
+        except MfaError:
+            raise HTTPException(status_code=409, detail="No pending MFA enrollment") from None
+        if step is None:
+            raise HTTPException(status_code=401, detail="Invalid code")
+        store.enable_totp(p.username, step)
+        end_session(response, p)  # force a fresh login that includes the second factor
+        response.status_code = 204
+        return response
+
+    @app.get("/me")
+    def me(p: Principal = Depends(current_user)) -> dict:
+        return {"username": p.username, "role": p.role, "mfa": p.mfa}
+
+    @app.post("/documents", status_code=201)
+    def create_document(doc: DocIn, p: Principal = Depends(current_user)) -> dict:
+        return {"id": store.create_document(p.username, doc.title, doc.body)}
+
+    @app.get("/documents")
+    def list_documents(p: Principal = Depends(current_user)) -> list[dict]:
+        return [{"id": d["id"], "title": d["title"]} for d in store.list_documents(p.username)]
+
+    @app.get("/documents/{doc_id}")
+    def get_document(doc_id: str, p: Principal = Depends(current_user)) -> dict:
+        doc = store.get_document(doc_id)
+        if doc is None or doc["owner"] != p.username:  # object-level authorisation, default deny
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return {"id": doc["id"], "title": doc["title"], "body": doc["body"]}
+
+    @app.get("/admin/users")
+    def admin_users(_: Principal = Depends(require_admin)) -> list[dict]:
+        return [{"username": n, "role": r} for n, r in store.list_users()]
+
+    return app
