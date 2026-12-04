@@ -116,3 +116,27 @@ class MemoryStore:
     def is_token_revoked(self, jti: str) -> bool:
         with self._lock:
             return jti in self._revoked
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    username        text PRIMARY KEY,
+    password_hash   text NOT NULL,
+    role            text NOT NULL CHECK (role IN ('user', 'admin')),
+    totp_secret_enc text,
+    totp_enabled    boolean NOT NULL DEFAULT false,
+    totp_last_step  bigint NOT NULL DEFAULT 0,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS documents (
+    id         text PRIMARY KEY,
+    owner      text NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+    title      text NOT NULL,
+    body       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS documents_owner_idx ON documents (owner);
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    jti        text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+);
+"""
