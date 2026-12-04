@@ -42,3 +42,77 @@ class Store(Protocol):
     def revoke_token(self, jti: str, exp: float) -> None: ...
     def is_token_revoked(self, jti: str) -> bool: ...
 
+
+class MemoryStore:
+    def __init__(self) -> None:
+        self._users: dict[str, UserRecord] = {}
+        self._docs: dict[str, dict] = {}
+        self._revoked: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def init(self) -> None:
+        return None
+
+    def ping(self) -> bool:
+        return True
+
+    def get_user(self, username: str) -> UserRecord | None:
+        with self._lock:
+            return self._users.get(username)
+
+    def upsert_user(self, username: str, password_hash: str, role: str) -> None:
+        with self._lock:
+            cur = self._users.get(username)
+            if cur is None:
+                self._users[username] = UserRecord(username, password_hash, role)
+            else:  # keep MFA state
+                self._users[username] = replace(cur, password_hash=password_hash, role=role)
+
+    def list_users(self) -> list[tuple[str, str]]:
+        with self._lock:
+            return sorted((u.username, u.role) for u in self._users.values())
+
+    def set_pending_totp(self, username: str, secret_enc: str) -> None:
+        with self._lock:
+            self._users[username] = replace(self._users[username], totp_secret_enc=secret_enc, totp_enabled=False)
+
+    def replace_totp_secret(self, username: str, secret_enc: str) -> None:
+        with self._lock:  # re-encryption only: enabled/last_step are untouched
+            self._users[username] = replace(self._users[username], totp_secret_enc=secret_enc)
+
+    def enable_totp(self, username: str, step: int) -> None:
+        with self._lock:
+            self._users[username] = replace(self._users[username], totp_enabled=True, totp_last_step=step)
+
+    def consume_totp_step(self, username: str, step: int) -> bool:
+        with self._lock:  # atomic compare-and-set: a code can be used once
+            cur = self._users[username]
+            if step <= cur.totp_last_step:
+                return False
+            self._users[username] = replace(cur, totp_last_step=step)
+            return True
+
+    def create_document(self, owner: str, title: str, body: str) -> str:
+        doc_id = uuid.uuid4().hex
+        with self._lock:
+            self._docs[doc_id] = {"id": doc_id, "owner": owner, "title": title, "body": body}
+        return doc_id
+
+    def list_documents(self, owner: str) -> list[dict]:
+        with self._lock:
+            return [dict(d) for d in self._docs.values() if d["owner"] == owner]
+
+    def get_document(self, doc_id: str) -> dict | None:
+        with self._lock:
+            d = self._docs.get(doc_id)
+            return dict(d) if d else None
+
+    def revoke_token(self, jti: str, exp: float) -> None:
+        with self._lock:
+            now = time.time()
+            self._revoked = {j: e for j, e in self._revoked.items() if e > now}
+            self._revoked[jti] = float(exp)
+
+    def is_token_revoked(self, jti: str) -> bool:
+        with self._lock:
+            return jti in self._revoked
