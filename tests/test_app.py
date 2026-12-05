@@ -26,3 +26,17 @@ def test_readyz_reports_dependency_health(client, store, monkeypatch):
 def test_api_docs_are_not_exposed(client):
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404
+
+
+def test_login_sets_hardened_cookie(client):
+    r = login(client, "alice", "alice-password-123")
+    cookie = r.headers["set-cookie"].lower()
+    assert r.status_code == 200
+    assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+
+
+def test_login_does_not_enumerate_users(client):
+    unknown = login(client, "nobody", "whatever-password")
+    wrong_pw = login(client, "alice", "wrong-password-xx")
+    assert unknown.status_code == wrong_pw.status_code == 401
+    assert unknown.json() == wrong_pw.json()
