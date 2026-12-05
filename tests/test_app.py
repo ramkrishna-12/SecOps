@@ -77,3 +77,19 @@ def test_logout_is_honoured_by_every_instance(store):
     assert b.get("/me").status_code == 200
     assert a.post("/auth/logout", headers=h).status_code == 204
     assert b.get("/me").status_code == 401
+
+
+def test_tampered_token_is_rejected(client):
+    login_ok(client, "alice", "alice-password-123")
+    token = client.cookies.get("session")
+    client.cookies.set("session", token[:-4] + "AAAA")
+    assert client.get("/me").status_code == 401
+
+
+def test_csrf_header_required_for_state_changes(client):
+    h = login_ok(client, "alice", "alice-password-123")
+    payload = {"title": "t", "body": "b"}
+    assert client.post("/documents", json=payload).status_code == 403
+    assert client.post("/documents", json=payload, headers={"X-CSRF-Token": "wrong"}).status_code == 403
+    assert client.post("/documents", json=payload, headers=h).status_code == 201
+
