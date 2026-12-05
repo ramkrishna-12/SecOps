@@ -48,7 +48,6 @@ def test_sql_injection_in_username_is_just_a_failed_login(client):
     assert login(client, "alice", "alice-password-123").status_code == 200  # table still there
 
 
-
 def test_brute_force_is_rate_limited(client):
     codes = [login(client, "alice", "wrong-password-xx").status_code for _ in range(6)]
     assert codes[:5] == [401] * 5
@@ -143,3 +142,42 @@ def test_rate_limiter_window_expires():
         rl.hit("k", 2, 60)
     now[0] = 61
     rl.hit("k", 2, 60)
+
+
+@pytest.mark.parametrize("secret", ["", "short"])
+def test_app_refuses_to_start_with_weak_jwt_secret(secret):
+    with pytest.raises(RuntimeError):
+        make_settings(jwt_secret=secret)
+
+
+def test_app_refuses_to_start_with_weak_or_duplicate_mfa_secret():
+    with pytest.raises(RuntimeError):
+        make_settings(mfa_secret="short")
+    same = "the-very-same-secret-used-twice-0123456789"
+    with pytest.raises(RuntimeError):
+        make_settings(jwt_secret=same, mfa_secret=same)
+
+
+def test_from_env_fails_closed_without_secrets(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    with pytest.raises(RuntimeError):
+        Settings.from_env()
+
+
+def test_seed_users_require_strong_passwords():
+    with pytest.raises(RuntimeError):
+        make_settings(seed_users=(SeedUser("a", "short", "user"),))
+    with pytest.raises(RuntimeError):
+        make_settings(admin_password="short")
+
+
+def test_database_required_when_configured_so(monkeypatch):
+    with pytest.raises(RuntimeError):
+        make_settings(require_database=True)  # no silent fallback to in-memory in staging/production
+    for k, v in {
+        "JWT_SECRET": "j" * 40, "MFA_ENCRYPTION_SECRET": "m" * 40, "REQUIRE_DATABASE": "true",
+        "DB_HOST": "db.internal", "DB_USER": "u", "DB_PASSWORD": "p" * 20,
+    }.items():
+        monkeypatch.setenv(k, v)
+    s = Settings.from_env()
+    assert s.database and s.database.host == "db.internal" and s.database.sslmode == "require"
