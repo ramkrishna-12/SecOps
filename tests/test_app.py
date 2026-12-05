@@ -40,3 +40,10 @@ def test_login_does_not_enumerate_users(client):
     wrong_pw = login(client, "alice", "wrong-password-xx")
     assert unknown.status_code == wrong_pw.status_code == 401
     assert unknown.json() == wrong_pw.json()
+
+
+def test_sql_injection_in_username_is_just_a_failed_login(client):
+    assert login(client, "' OR '1'='1' --", "whatever-password").status_code == 401
+    assert login(client, "alice'; DROP TABLE users; --", "whatever-password").status_code == 401
+    assert login(client, "alice", "alice-password-123").status_code == 200  # table still there
+
