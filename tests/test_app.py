@@ -47,3 +47,33 @@ def test_sql_injection_in_username_is_just_a_failed_login(client):
     assert login(client, "alice'; DROP TABLE users; --", "whatever-password").status_code == 401
     assert login(client, "alice", "alice-password-123").status_code == 200  # table still there
 
+
+
+def test_brute_force_is_rate_limited(client):
+    codes = [login(client, "alice", "wrong-password-xx").status_code for _ in range(6)]
+    assert codes[:5] == [401] * 5
+    assert codes[5] == 429
+
+
+def test_protected_routes_require_authentication(client):
+    for path in ("/me", "/documents", "/admin/users"):
+        assert client.get(path).status_code == 401
+
+
+def test_logout_revokes_the_session(client):
+    h = login_ok(client, "alice", "alice-password-123")
+    token = client.cookies.get("session")
+    assert client.get("/me").status_code == 200
+    assert client.post("/auth/logout", headers=h).status_code == 204
+    client.cookies.set("session", token)  # replay the stolen/old token
+    assert client.get("/me").status_code == 401
+
+
+def test_logout_is_honoured_by_every_instance(store):
+    """Two app instances sharing one database: revoking on A must take effect on B."""
+    a, b = make_client(store), make_client(store)
+    h = login_ok(a, "alice", "alice-password-123")
+    b.cookies.set("session", a.cookies.get("session"))
+    assert b.get("/me").status_code == 200
+    assert a.post("/auth/logout", headers=h).status_code == 204
+    assert b.get("/me").status_code == 401
