@@ -116,3 +116,30 @@ def test_cors_only_allows_configured_origins(store):
     bad = c.get("/healthz", headers={"Origin": "https://evil.example"})
     assert ok.headers.get("access-control-allow-origin") == "https://app.example.com"
     assert "access-control-allow-origin" not in bad.headers
+
+
+def test_expired_token_is_rejected():
+    svc = TokenService(make_settings(jwt_ttl_seconds=60), MemoryStore())
+    token, _ = svc.issue("alice", mfa=False, now=1_000_000)  # long expired
+    with pytest.raises(TokenError):
+        svc.decode(token)
+
+
+def test_token_signed_with_other_key_is_rejected():
+    st = MemoryStore()
+    a = TokenService(make_settings(), st)
+    b = TokenService(make_settings(jwt_secret="a-completely-different-signing-key-9876543210"), st)
+    token, _ = a.issue("alice", mfa=False)
+    with pytest.raises(TokenError):
+        b.decode(token)
+
+
+def test_rate_limiter_window_expires():
+    now = [0.0]
+    rl = RateLimiter(clock=lambda: now[0])
+    rl.hit("k", 2, 60)
+    rl.hit("k", 2, 60)
+    with pytest.raises(RateLimitExceeded):
+        rl.hit("k", 2, 60)
+    now[0] = 61
+    rl.hit("k", 2, 60)
