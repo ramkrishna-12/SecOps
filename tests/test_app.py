@@ -93,3 +93,26 @@ def test_csrf_header_required_for_state_changes(client):
     assert client.post("/documents", json=payload, headers={"X-CSRF-Token": "wrong"}).status_code == 403
     assert client.post("/documents", json=payload, headers=h).status_code == 201
 
+
+def test_users_cannot_read_each_others_documents(store):
+    alice, bob = make_client(store), make_client(store)
+    ha = login_ok(alice, "alice", "alice-password-123")
+    login_ok(bob, "bob", "bob-password-1234")
+    doc_id = alice.post("/documents", json={"title": "secret", "body": "x"}, headers=ha).json()["id"]
+    assert alice.get(f"/documents/{doc_id}").status_code == 200
+    assert bob.get(f"/documents/{doc_id}").status_code == 403
+    assert bob.get("/documents").json() == []
+
+
+def test_oversized_body_is_rejected(client):
+    h = login_ok(client, "alice", "alice-password-123")
+    big = {"title": "t", "body": "x" * 200_000}
+    assert client.post("/documents", json=big, headers=h).status_code == 413
+
+
+def test_cors_only_allows_configured_origins(store):
+    c = make_client(store, cors_origins=("https://app.example.com",))
+    ok = c.get("/healthz", headers={"Origin": "https://app.example.com"})
+    bad = c.get("/healthz", headers={"Origin": "https://evil.example"})
+    assert ok.headers.get("access-control-allow-origin") == "https://app.example.com"
+    assert "access-control-allow-origin" not in bad.headers
