@@ -115,3 +115,11 @@ def test_second_healthy_deploy_records_previous_version(env):
     assert running(env) == f"{REPO}@{V2}"
     assert state(env, "current_digest") == V2 and state(env, "previous_digest") == V1
     assert not (Path(env["STUB_STATE"]) / "c_app-previous").exists()
+
+def test_unhealthy_deploy_rolls_back_automatically(env):
+    assert deploy(env, V1).returncode == 0
+    r = deploy(env, V2, BAD_DIGEST=V2)
+    assert r.returncode == 1
+    assert "ROLLED BACK" in r.stdout
+    assert running(env) == f"{REPO}@{V1}"  # old version is serving again
+    assert state(env, "current_digest") == V1  # and is still the recorded current version
