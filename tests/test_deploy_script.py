@@ -123,3 +123,16 @@ def test_unhealthy_deploy_rolls_back_automatically(env):
     assert "ROLLED BACK" in r.stdout
     assert running(env) == f"{REPO}@{V1}"  # old version is serving again
     assert state(env, "current_digest") == V1  # and is still the recorded current version
+
+
+def test_failing_first_deploy_has_nothing_to_roll_back_to(env):
+    r = deploy(env, V1, BAD_DIGEST=V1)
+    assert r.returncode == 1 and "no previous version" in r.stdout
+    assert not (Path(env["STATE_DIR"]) / "current_digest").exists()
+
+
+def test_container_that_cannot_even_start_is_rolled_back(env):
+    assert deploy(env, V1).returncode == 0
+    r = deploy(env, V2, FAIL_RUN="1")
+    assert r.returncode == 1 and "ROLLED BACK" in r.stdout
+    assert running(env) == f"{REPO}@{V1}"
