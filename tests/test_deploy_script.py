@@ -52,3 +52,19 @@ if [ -n "${BAD_DIGEST:-}" ] && grep -q "$BAD_DIGEST" "$STUB_STATE/c_app"; then e
 exit 0
 """
 
+
+@pytest.fixture
+def env(tmp_path):
+    bin_dir, state = tmp_path / "bin", tmp_path / "state"
+    bin_dir.mkdir(); state.mkdir()
+    for name, body in (("docker", DOCKER), ("aws", AWS), ("curl", CURL)):
+        p = bin_dir / name
+        p.write_text(body)
+        p.chmod(p.stat().st_mode | stat.S_IEXEC)
+    return {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}", "STUB_STATE": str(state),
+        "STATE_DIR": str(tmp_path / "opt-app"), "RUN_DIR": str(tmp_path / "run-app"),
+        "REPOSITORY": REPO, "REGION": "ap-south-1", "CONFIG_PATH": "/p/",
+        "DB_SECRET_ARN": "arn:aws:secretsmanager:x:y:secret:db-secret", "APP_SECRET_ARN": "arn:aws:secretsmanager:x:y:secret:app",
+        "LOG_GROUP": "/lg", "ENV_NAME": "staging", "HEALTH_INTERVAL": "0", "HEALTH_TRIES": "3",
+    }
