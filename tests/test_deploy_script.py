@@ -68,3 +68,30 @@ def env(tmp_path):
         "DB_SECRET_ARN": "arn:aws:secretsmanager:x:y:secret:db-secret", "APP_SECRET_ARN": "arn:aws:secretsmanager:x:y:secret:app",
         "LOG_GROUP": "/lg", "ENV_NAME": "staging", "HEALTH_INTERVAL": "0", "HEALTH_TRIES": "3",
     }
+
+def deploy(env, digest, **extra):
+    e = {**env, "IMAGE_DIGEST": digest, **extra}
+    return subprocess.run(["bash", str(SCRIPT)], env=e, capture_output=True, text=True)
+
+
+def running(env) -> str:
+    return (Path(env["STUB_STATE"]) / "c_app").read_text().strip()
+
+
+def state(env, name) -> str:
+    return (Path(env["STATE_DIR"]) / name).read_text().strip()
+
+
+def test_script_has_no_ssm_parameter_syntax_and_parses():
+    assert "{{" not in SCRIPT.read_text()  # SSM would try to interpret it
+    assert subprocess.run(["bash", "-n", str(SCRIPT)]).returncode == 0
+
+
+def test_first_deploy_runs_the_exact_digest_hardened(env):
+    r = deploy(env, V1)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert running(env) == f"{REPO}@{V1}"
+    run = (Path(env["STUB_STATE"]) / "run.log").read_text()
+    for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--pids-limit", "--memory", "--env-file", "awslogs"):
+        assert flag in run
+    assert state(env, "current_digest") == V1
