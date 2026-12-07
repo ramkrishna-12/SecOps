@@ -108,3 +108,10 @@ def test_secrets_never_appear_on_a_command_line_and_envfile_is_private_and_remov
         assert line in content
     assert (s / "envfile.mode").read_text().strip() == "600"
     assert not (Path(env["RUN_DIR"]) / "app.env").exists()
+
+def test_second_healthy_deploy_records_previous_version(env):
+    assert deploy(env, V1).returncode == 0
+    assert deploy(env, V2).returncode == 0
+    assert running(env) == f"{REPO}@{V2}"
+    assert state(env, "current_digest") == V2 and state(env, "previous_digest") == V1
+    assert not (Path(env["STUB_STATE"]) / "c_app-previous").exists()
