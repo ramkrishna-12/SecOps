@@ -136,3 +136,19 @@ def test_container_that_cannot_even_start_is_rolled_back(env):
     r = deploy(env, V2, FAIL_RUN="1")
     assert r.returncode == 1 and "ROLLED BACK" in r.stdout
     assert running(env) == f"{REPO}@{V1}"
+    
+
+def test_manual_rollback_swaps_back_to_previous_digest(env):
+    deploy(env, V1)
+    deploy(env, V2)
+    prev = state(env, "previous_digest")  # the rollback document reads this file
+    assert deploy(env, prev).returncode == 0
+    assert running(env) == f"{REPO}@{V1}"
+    assert state(env, "current_digest") == V1 and state(env, "previous_digest") == V2
+
+
+@pytest.mark.parametrize("bad", ["latest", "sha256:abc", "sha256:" + "g" * 64, V1 + "; rm -rf /", "$(id)", ""])
+def test_anything_but_a_sha256_digest_is_refused_before_touching_docker(env, bad):
+    r = deploy(env, bad)
+    assert r.returncode != 0
+    assert not (Path(env["STUB_STATE"]) / "calls.log").exists()
