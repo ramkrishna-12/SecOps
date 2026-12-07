@@ -69,6 +69,7 @@ def env(tmp_path):
         "LOG_GROUP": "/lg", "ENV_NAME": "staging", "HEALTH_INTERVAL": "0", "HEALTH_TRIES": "3",
     }
 
+
 def deploy(env, digest, **extra):
     e = {**env, "IMAGE_DIGEST": digest, **extra}
     return subprocess.run(["bash", str(SCRIPT)], env=e, capture_output=True, text=True)
@@ -96,6 +97,7 @@ def test_first_deploy_runs_the_exact_digest_hardened(env):
         assert flag in run
     assert state(env, "current_digest") == V1
 
+
 def test_secrets_never_appear_on_a_command_line_and_envfile_is_private_and_removed(env):
     deploy(env, V1)
     s = Path(env["STUB_STATE"])
@@ -109,12 +111,14 @@ def test_secrets_never_appear_on_a_command_line_and_envfile_is_private_and_remov
     assert (s / "envfile.mode").read_text().strip() == "600"
     assert not (Path(env["RUN_DIR"]) / "app.env").exists()
 
+
 def test_second_healthy_deploy_records_previous_version(env):
     assert deploy(env, V1).returncode == 0
     assert deploy(env, V2).returncode == 0
     assert running(env) == f"{REPO}@{V2}"
     assert state(env, "current_digest") == V2 and state(env, "previous_digest") == V1
     assert not (Path(env["STUB_STATE"]) / "c_app-previous").exists()
+
 
 def test_unhealthy_deploy_rolls_back_automatically(env):
     assert deploy(env, V1).returncode == 0
@@ -136,7 +140,7 @@ def test_container_that_cannot_even_start_is_rolled_back(env):
     r = deploy(env, V2, FAIL_RUN="1")
     assert r.returncode == 1 and "ROLLED BACK" in r.stdout
     assert running(env) == f"{REPO}@{V1}"
-    
+
 
 def test_manual_rollback_swaps_back_to_previous_digest(env):
     deploy(env, V1)
@@ -152,3 +156,30 @@ def test_anything_but_a_sha256_digest_is_refused_before_touching_docker(env, bad
     r = deploy(env, bad)
     assert r.returncode != 0
     assert not (Path(env["STUB_STATE"]) / "calls.log").exists()
+
+
+def test_previous_mfa_key_is_passed_through_only_when_a_rotation_is_in_progress(env):
+    assert deploy(env, V1).returncode == 0
+    assert "MFA_ENCRYPTION_SECRET_PREVIOUS" not in (Path(env["STUB_STATE"]) / "envfile.copy").read_text()
+    assert deploy(env, V2, STUB_PREVIOUS_KEY="1").returncode == 0
+    content = (Path(env["STUB_STATE"]) / "envfile.copy").read_text()
+    assert "MFA_ENCRYPTION_SECRET_PREVIOUS=mfa-old-from-sm" in content and "MFA_ENCRYPTION_SECRET=mfa-from-sm" in content
+
+
+def test_refresh_of_the_same_digest_keeps_the_real_previous_version(env):
+    deploy(env, V1)
+    deploy(env, V2)                      # current V2, previous V1
+    r = deploy(env, V2)                  # refresh (e.g. after a database password rotation)
+    assert r.returncode == 0
+    assert state(env, "current_digest") == V2
+    assert state(env, "previous_digest") == V1   # NOT V2: a rollback must still go back to V1
+    assert running(env) == f"{REPO}@{V2}"
+
+
+def test_refresh_that_fails_rolls_back_to_the_same_version(env):
+    deploy(env, V1)
+    r = deploy(env, V1, BAD_DIGEST="nothing-matches")   # healthy refresh sanity
+    assert r.returncode == 0
+    r = deploy(env, V1, FAIL_RUN="1")                   # start failure during a refresh
+    assert r.returncode == 1 and "ROLLED BACK" in r.stdout
+    assert running(env) == f"{REPO}@{V1}"
