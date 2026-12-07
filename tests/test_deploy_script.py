@@ -95,3 +95,16 @@ def test_first_deploy_runs_the_exact_digest_hardened(env):
     for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--pids-limit", "--memory", "--env-file", "awslogs"):
         assert flag in run
     assert state(env, "current_digest") == V1
+
+def test_secrets_never_appear_on_a_command_line_and_envfile_is_private_and_removed(env):
+    deploy(env, V1)
+    s = Path(env["STUB_STATE"])
+    cmdlines = (s / "run.log").read_text() + (s / "calls.log").read_text()
+    for secret in ("db-pass-from-sm", "jwt-from-sm", "mfa-from-sm", "admin-from-sm", "stub-ecr-password"):
+        assert secret not in cmdlines
+    content = (s / "envfile.copy").read_text()
+    for line in ("DB_HOST=db.internal", "DB_USER=appadmin", "DB_PASSWORD=db-pass-from-sm", "JWT_SECRET=jwt-from-sm",
+                 "MFA_ENCRYPTION_SECRET=mfa-from-sm", "ADMIN_PASSWORD=admin-from-sm", "REQUIRE_DATABASE=true"):
+        assert line in content
+    assert (s / "envfile.mode").read_text().strip() == "600"
+    assert not (Path(env["RUN_DIR"]) / "app.env").exists()
