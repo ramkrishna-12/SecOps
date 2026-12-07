@@ -34,3 +34,21 @@ case "$1" in
     echo "${args[$((${#args[@]}-1))]}" > "$S/c_app" ;;
 esac
 """
+AWS = r"""#!/bin/bash
+case "$1 $2" in
+  "ecr get-login-password") echo "stub-ecr-password" ;;
+  "ssm get-parameters-by-path") printf '/p/db_host\tdb.internal\n/p/db_name\tapp\n/p/require_database\ttrue\n' ;;
+  "secretsmanager get-secret-value")
+    case "$*" in
+      *db-secret*) echo '{"username":"appadmin","password":"db-pass-from-sm"}' ;;
+      *) if [ -n "$STUB_PREVIOUS_KEY" ]; then echo '{"jwt_secret":"jwt-from-sm","mfa_secret":"mfa-from-sm","admin_password":"admin-from-sm","mfa_secret_previous":"mfa-old-from-sm"}'
+         else echo '{"jwt_secret":"jwt-from-sm","mfa_secret":"mfa-from-sm","admin_password":"admin-from-sm"}'; fi ;;
+    esac ;;
+esac
+"""
+CURL = r"""#!/bin/bash
+[ -e "$STUB_STATE/c_app" ] || exit 7
+if [ -n "${BAD_DIGEST:-}" ] && grep -q "$BAD_DIGEST" "$STUB_STATE/c_app"; then exit 22; fi
+exit 0
+"""
+
