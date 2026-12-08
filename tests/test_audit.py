@@ -60,3 +60,13 @@ def test_values_are_length_capped(capsys):
     audit.event("test.event", blob="x" * 5000)
     ev = events(capsys)[0]
     assert len(ev["blob"]) == audit.MAX_VALUE_LEN
+
+def test_authorization_denials_carry_a_reason(client, capsys):
+    h = login_ok(client, "alice", "alice-password-123")
+    events(capsys)  # drain
+    client.post("/documents", json={"title": "t", "body": "b"})                       # missing CSRF
+    client.get("/documents/does-not-exist")                                           # not the owner
+    client.get("/admin/users")                                                        # not an admin
+    reasons = [e["reason"] for e in events(capsys) if e["event"] == "authz.denied"]
+    assert reasons == ["csrf", "object_owner", "role"]
+    assert h
