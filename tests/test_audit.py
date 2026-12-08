@@ -26,3 +26,15 @@ def test_failed_login_is_recorded_without_the_password(client, capsys):
     failure = next(e for e in evs if e["event"] == "auth.failure")
     assert failure["reason"] == "bad_credentials" and failure["user"] == "alice" and failure["ip"]
     assert secret not in json.dumps(evs)
+
+def test_successful_login_is_recorded(client, capsys):
+    login_ok(client, "alice", "alice-password-123")
+    ev = next(e for e in events(capsys) if e["event"] == "auth.success")
+    assert ev["user"] == "alice" and ev["mfa"] is False
+
+
+def test_rate_limiting_is_recorded_with_its_scope(client, capsys):
+    for _ in range(6):
+        login(client, "alice", "wrong-password-xx")
+    limited = [e for e in events(capsys) if e["event"] == "auth.rate_limited"]
+    assert limited and limited[0]["scope"] == "user" and limited[0]["user"] == "alice"
