@@ -27,6 +27,7 @@ def test_failed_login_is_recorded_without_the_password(client, capsys):
     assert failure["reason"] == "bad_credentials" and failure["user"] == "alice" and failure["ip"]
     assert secret not in json.dumps(evs)
 
+
 def test_successful_login_is_recorded(client, capsys):
     login_ok(client, "alice", "alice-password-123")
     ev = next(e for e in events(capsys) if e["event"] == "auth.success")
@@ -50,6 +51,7 @@ def test_user_input_cannot_forge_log_lines(client, capsys):
     assert [e["event"] for e in parsed] == ["auth.failure"]
     assert parsed[0]["user"] == evil.lower()  # stored as data, not interpreted
 
+
 def test_over_long_usernames_are_rejected_before_they_can_reach_the_log(client, capsys):
     r = login(client, "x" * 500, "whatever-password-1")
     assert r.status_code == 422
@@ -61,6 +63,7 @@ def test_values_are_length_capped(capsys):
     ev = events(capsys)[0]
     assert len(ev["blob"]) == audit.MAX_VALUE_LEN
 
+
 def test_authorization_denials_carry_a_reason(client, capsys):
     h = login_ok(client, "alice", "alice-password-123")
     events(capsys)  # drain
@@ -70,8 +73,8 @@ def test_authorization_denials_carry_a_reason(client, capsys):
     reasons = [e["reason"] for e in events(capsys) if e["event"] == "authz.denied"]
     assert reasons == ["csrf", "object_owner", "role"]
     assert h
-    
-    
+
+
 def test_admin_without_mfa_is_recorded_as_such(client, capsys):
     login_ok(client, *ADMIN)
     events(capsys)
@@ -88,7 +91,8 @@ def test_tampered_token_is_recorded(client, capsys):
     client.get("/me")
     ev = next(e for e in events(capsys) if e["event"] == "authn.rejected")
     assert ev["reason"] == "invalid_token"
-    
+
+
 def test_mfa_lifecycle_is_recorded_and_secrets_stay_out_of_the_log(client, capsys):
     h = login_ok(client, *ADMIN)
     secret = client.post("/auth/mfa/enroll", headers=h).json()["secret"]
@@ -109,3 +113,19 @@ def test_mfa_lifecycle_is_recorded_and_secrets_stay_out_of_the_log(client, capsy
     for forbidden in (secret, code, "000000", "admin-password-12", h["X-CSRF-Token"], token_value):
         if forbidden:
             assert forbidden not in blob
+
+
+def test_logout_is_recorded(client, capsys):
+    h = login_ok(client, "alice", "alice-password-123")
+    events(capsys)
+    client.post("/auth/logout", headers=h)
+    ev = next(e for e in events(capsys) if e["event"] == "session.revoked")
+    assert ev["reason"] == "logout" and ev["user"] == "alice"
+
+
+def test_oversized_request_is_recorded(client, capsys):
+    h = login_ok(client, "alice", "alice-password-123")
+    events(capsys)
+    client.post("/documents", json={"title": "t", "body": "x" * 200_000}, headers=h)
+    ev = next(e for e in events(capsys) if e["event"] == "request.too_large")
+    assert ev["path"] == "/documents"
