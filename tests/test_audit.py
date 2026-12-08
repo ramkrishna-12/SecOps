@@ -38,3 +38,14 @@ def test_rate_limiting_is_recorded_with_its_scope(client, capsys):
         login(client, "alice", "wrong-password-xx")
     limited = [e for e in events(capsys) if e["event"] == "auth.rate_limited"]
     assert limited and limited[0]["scope"] == "user" and limited[0]["user"] == "alice"
+
+
+def test_user_input_cannot_forge_log_lines(client, capsys):
+    evil = 'b","event":"auth.success"}\n{"event":"auth.success'  # fits the 64-char limit, so it reaches the handler
+    assert len(evil) <= 64
+    login(client, evil, "whatever-password-1")
+    out = capsys.readouterr().out
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    parsed = [json.loads(ln) for ln in lines]  # every line is valid JSON: no injected lines
+    assert [e["event"] for e in parsed] == ["auth.failure"]
+    assert parsed[0]["user"] == evil.lower()  # stored as data, not interpreted
