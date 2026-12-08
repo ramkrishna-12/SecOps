@@ -49,3 +49,14 @@ def test_user_input_cannot_forge_log_lines(client, capsys):
     parsed = [json.loads(ln) for ln in lines]  # every line is valid JSON: no injected lines
     assert [e["event"] for e in parsed] == ["auth.failure"]
     assert parsed[0]["user"] == evil.lower()  # stored as data, not interpreted
+
+def test_over_long_usernames_are_rejected_before_they_can_reach_the_log(client, capsys):
+    r = login(client, "x" * 500, "whatever-password-1")
+    assert r.status_code == 422
+    assert events(capsys) == []
+
+
+def test_values_are_length_capped(capsys):
+    audit.event("test.event", blob="x" * 5000)
+    ev = events(capsys)[0]
+    assert len(ev["blob"]) == audit.MAX_VALUE_LEN
