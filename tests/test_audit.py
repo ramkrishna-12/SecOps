@@ -70,3 +70,21 @@ def test_authorization_denials_carry_a_reason(client, capsys):
     reasons = [e["reason"] for e in events(capsys) if e["event"] == "authz.denied"]
     assert reasons == ["csrf", "object_owner", "role"]
     assert h
+    
+    
+def test_admin_without_mfa_is_recorded_as_such(client, capsys):
+    login_ok(client, *ADMIN)
+    events(capsys)
+    client.get("/admin/users")
+    ev = next(e for e in events(capsys) if e["event"] == "authz.denied")
+    assert ev["reason"] == "mfa_required" and ev["user"] == "admin"
+
+
+def test_tampered_token_is_recorded(client, capsys):
+    login_ok(client, "alice", "alice-password-123")
+    token = client.cookies.get("session")
+    events(capsys)
+    client.cookies.set("session", token[:-4] + "AAAA")
+    client.get("/me")
+    ev = next(e for e in events(capsys) if e["event"] == "authn.rejected")
+    assert ev["reason"] == "invalid_token"
