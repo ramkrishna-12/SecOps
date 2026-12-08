@@ -88,3 +88,24 @@ def test_tampered_token_is_recorded(client, capsys):
     client.get("/me")
     ev = next(e for e in events(capsys) if e["event"] == "authn.rejected")
     assert ev["reason"] == "invalid_token"
+    
+def test_mfa_lifecycle_is_recorded_and_secrets_stay_out_of_the_log(client, capsys):
+    h = login_ok(client, *ADMIN)
+    secret = client.post("/auth/mfa/enroll", headers=h).json()["secret"]
+    bad = client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h)
+    assert bad.status_code == 401
+    code = pyotp.TOTP(secret).now()
+    assert client.post("/auth/mfa/activate", json={"code": code}, headers=h).status_code == 204
+    assert login(client, *ADMIN, otp="000000").status_code == 401
+    token_value = client.cookies.get("session") or ""
+
+    evs = events(capsys)
+    assert ["mfa.enrollment_started", "mfa.activation_failed", "mfa.activated"] == [
+        n for n in names(evs) if n.startswith("mfa.")
+    ]
+    assert any(e["event"] == "session.revoked" and e["reason"] == "mfa_activated" for e in evs)
+    assert any(e["event"] == "auth.failure" and e["reason"] == "bad_otp" for e in evs)
+    blob = json.dumps(evs)
+    for forbidden in (secret, code, "000000", "admin-password-12", h["X-CSRF-Token"], token_value):
+        if forbidden:
+            assert forbidden not in blob
