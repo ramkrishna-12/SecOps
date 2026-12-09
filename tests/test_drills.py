@@ -102,3 +102,19 @@ def test_unknown_drill_is_refused(env):
     r = drill(env, "format-the-disk")
     assert r.returncode == 2 and calls(env) == []
 
+
+# ---------------------------------------------------------------- evidence scaffolding
+def test_new_evidence_creates_a_record_and_refuses_to_overwrite(tmp_path):
+    e = {**os.environ, "EVIDENCE_DIR": str(tmp_path)}
+    r = subprocess.run(["bash", str(EVID), "N-24", "Health check fails"], env=e, capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 0
+    text = (tmp_path / "N-24" / "README.md").read_text()
+    assert "N-24 - Health check fails" in text and "## Result" in text
+    again = subprocess.run(["bash", str(EVID), "N-24", "x"], env=e, capture_output=True, text=True, cwd=ROOT)
+    assert again.returncode == 1
+
+
+@pytest.mark.parametrize("bad", ["24", "N-1", "n-24", "../../etc"])
+def test_new_evidence_rejects_bad_ids(tmp_path, bad):
+    e = {**os.environ, "EVIDENCE_DIR": str(tmp_path)}
+    assert subprocess.run(["bash", str(EVID), bad, "t"], env=e, capture_output=True, cwd=ROOT).returncode == 2
