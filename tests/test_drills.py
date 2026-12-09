@@ -55,3 +55,17 @@ def test_iam_drill_passes_records_evidence_and_cleans_up(env):
     assert "RESULT: PASS" in r.stdout
     report = next(env[2].glob("alert-drill-iam-policy-change-*.md")).read_text()
     assert "iam-policy-changes" in report and "Result: PASS" in report
+
+
+def test_drill_fails_when_the_alarm_never_fires_but_still_cleans_up(env):
+    (env[1] / "alarm_state").write_text("OK")
+    r = drill(env, "iam-policy-change")
+    assert r.returncode == 1 and "RESULT: FAIL" in r.stdout
+    assert "iam delete-policy" in "\n".join(calls(env))
+    assert "NOT triggered" in next(env[2].glob("*.md")).read_text()
+
+
+def test_access_key_drill_deletes_the_key_before_the_user(env):
+    assert drill(env, "access-key-creation").returncode == 0
+    c = "\n".join(calls(env))
+    assert c.index("delete-access-key") < c.index("iam delete-user")
