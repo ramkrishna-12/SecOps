@@ -65,3 +65,58 @@ def resolve(event, path):
                     nxt.extend(v if idx == "*" else [v[int(idx)]] if int(idx) < len(v) else [])
         cur = nxt
     return cur
+
+
+def match(value, pattern):
+    return isinstance(value, str) and fnmatch.fnmatchcase(value, pattern.strip('"'))
+
+
+def evaluate(pattern, event):
+    toks = [t for t in tokenize(pattern) if t not in ("{", "}")]
+    pos = 0
+
+    def peek():
+        return toks[pos] if pos < len(toks) else None
+
+    def eat():
+        nonlocal pos
+        pos += 1
+        return toks[pos - 1]
+
+    def parse_or():
+        v = parse_and()
+        while peek() == "||":
+            eat()
+            r = parse_and()
+            v = v or r
+        return v
+
+    def parse_and():
+        v = parse_term()
+        while peek() == "&&":
+            eat()
+            r = parse_term()
+            v = v and r
+        return v
+
+    def parse_term():
+        if peek() == "(":
+            eat()
+            v = parse_or()
+            eat()  # )
+            return v
+        path = eat()
+        op = eat()
+        vals = resolve(event, path)
+        if op == "NOT EXISTS":
+            return not vals
+        if op == "EXISTS":
+            return bool(vals)
+        rhs = eat()
+        if op == "=":
+            return any(match(v, rhs) for v in vals)
+        if op == "!=":
+            return any(isinstance(v, str) and not match(v, rhs) for v in vals)
+        raise AssertionError(f"unsupported operator {op}")
+
+    return parse_or()
