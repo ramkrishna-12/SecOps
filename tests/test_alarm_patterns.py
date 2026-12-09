@@ -34,3 +34,34 @@ def load_patterns() -> dict[str, str]:
 
 
 PATTERNS = load_patterns()
+
+
+# ---------------------------------------------------------------- mini evaluator
+TOKEN = re.compile(r'\s*(&&|\|\||!=|=|\(|\)|\{|\}|"(?:[^"\\]|\\.)*"|\$[\w.\[\]*]+|NOT EXISTS|EXISTS|[^\s(){}=!&|]+)')
+
+
+def tokenize(s):
+    pos, out = 0, []
+    while pos < len(s):
+        m = TOKEN.match(s, pos)
+        if not m:
+            break
+        out.append(m.group(1))
+        pos = m.end()
+    return out
+
+
+def resolve(event, path):
+    cur = [event]
+    for part in path[2:].split("."):
+        name, idx = (part.split("[")[0], part.split("[")[1].rstrip("]")) if "[" in part else (part, None)
+        nxt = []
+        for c in cur:
+            if isinstance(c, dict) and name in c:
+                v = c[name]
+                if idx is None:
+                    nxt.append(v)
+                elif isinstance(v, list):
+                    nxt.extend(v if idx == "*" else [v[int(idx)]] if int(idx) < len(v) else [])
+        cur = nxt
+    return cur
