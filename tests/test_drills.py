@@ -84,3 +84,21 @@ def test_cleanup_runs_even_if_the_drill_itself_breaks_midway(env):
     r = drill(env, "public-security-group", FAIL_AUTHORIZE="1")
     assert r.returncode != 0
     assert "delete-security-group --region ap-south-1 --group-id sg-999" in "\n".join(calls(env))
+
+
+def test_secret_drill_never_prints_the_secret(env):
+    r = drill(env, "secret-read")
+    assert r.returncode == 0
+    assert "get-secret-value" in "\n".join(calls(env))
+    assert "--query VersionId" in "\n".join(calls(env))  # only the version id is requested, never SecretString
+
+
+def test_unauthorized_api_drill_makes_twelve_denied_calls(env):
+    assert drill(env, "unauthorized-api").returncode == 0
+    assert sum("sts assume-role" in c for c in calls(env)) == 12
+
+
+def test_unknown_drill_is_refused(env):
+    r = drill(env, "format-the-disk")
+    assert r.returncode == 2 and calls(env) == []
+
