@@ -214,3 +214,26 @@ def test_ordinary_reads_and_logins_trigger_nothing(name):
 
 def test_every_alarm_is_exercised_by_at_least_one_positive_case():
     assert {alarm for _, alarm in POSITIVE} == set(PATTERNS)
+
+
+def test_the_evaluator_itself_is_not_trivially_permissive():
+    """Guards against a vacuous test-suite: the evaluator must be able to say NO."""
+    assert evaluate("{ ($.eventName = Foo) }", {"eventName": "Foo"}) is True
+    assert evaluate("{ ($.eventName = Foo) }", {"eventName": "Bar"}) is False
+    assert evaluate('{ ($.a = "x*") && ($.b = y) }', {"a": "xyz", "b": "n"}) is False
+    assert evaluate('{ ($.a = "x*") || ($.b = y) }', {"a": "q", "b": "y"}) is True
+    assert evaluate('{ $.a != "x*" }', {"a": "xyz"}) is False
+    assert evaluate('{ $.a != "x*" }', {}) is False                      # missing field never matches
+    assert evaluate("{ $.a NOT EXISTS }", {}) is True
+    assert evaluate("{ $.l[*].v = 1 }", {"l": [{"v": "2"}, {"v": "1"}]}) is True
+    assert evaluate("{ $.l[*].v = 1 }", {"l": [{"v": "2"}]}) is False
+
+
+def test_a_deliberately_broken_pattern_would_be_caught():
+    broken = PATTERNS["unexpected-compute-creation"].replace("ci-apply", "ci-nothing")
+    assert evaluate(broken, ev("RunInstances", arn=APPLY)) is True   # the exclusion no longer works...
+    assert evaluate(PATTERNS["unexpected-compute-creation"], ev("RunInstances", arn=APPLY)) is False  # ...and the real one does
+
+
+def test_patterns_respect_the_cloudwatch_length_limit():
+    assert all(len(p) <= 1024 for p in PATTERNS.values())
