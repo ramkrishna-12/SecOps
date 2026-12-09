@@ -45,3 +45,13 @@ def drill(env, name, **over):
 
 def calls(env):
     return (env[1] / "calls.log").read_text().splitlines() if (env[1] / "calls.log").exists() else []
+
+
+def test_iam_drill_passes_records_evidence_and_cleans_up(env):
+    r = drill(env, "iam-policy-change")
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = "\n".join(calls(env))
+    assert c.index("iam create-policy") < c.index("iam delete-policy")
+    assert "RESULT: PASS" in r.stdout
+    report = next(env[2].glob("alert-drill-iam-policy-change-*.md")).read_text()
+    assert "iam-policy-changes" in report and "Result: PASS" in report
