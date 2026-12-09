@@ -180,3 +180,37 @@ POSITIVE = [
     (ev("AuthorizeSecurityGroupIngress", requestParameters={"ipPermissions": {"items": [
         {"ipProtocol": "tcp", "ipv6Ranges": {"items": [{"cidrIpv6": "::/0"}]}}]}}), "public-security-group-ingress"),
 ]
+
+
+@pytest.mark.parametrize("event, alarm", POSITIVE)
+def test_alarm_fires_on_the_event_it_is_meant_for(event, alarm):
+    assert alarm in fired(event)
+
+
+@pytest.mark.parametrize("event, alarm", [
+    (ev("RunInstances", arn=APPLY), "unexpected-compute-creation"),                      # the approved pipeline
+    (ev("RunInstances"), "compute-in-unapproved-region"),                               # right region
+    (ev("GetSecretValue", arn=INSTANCE, source="secretsmanager.amazonaws.com"), "unexpected-secret-read"),  # the app itself
+    (ev("SendCommand", arn=DEPLOY, source="ssm.amazonaws.com"), "unauthorized-deployment"),  # the pipeline deploy role
+    (ev("SendCommand", arn=APPLY, source="ssm.amazonaws.com"), "access-key-creation"),
+    (ev("AuthorizeSecurityGroupIngress", requestParameters={"ipPermissions": {"items": [
+        {"ipProtocol": "tcp", "fromPort": 443, "toPort": 443, "ipRanges": {"items": [{"cidrIp": "10.20.0.0/16"}]}}]}}),
+     "public-security-group-ingress"),                                                  # private CIDR is fine
+    ({"eventName": "ConsoleLogin", "userIdentity": {"type": "IAMUser"}, "additionalEventData": {"MFAUsed": "Yes"},
+      "responseElements": {"ConsoleLogin": "Success"}}, "console-login-without-mfa"),   # MFA used
+    ({"eventName": "ConsoleLogin", "userIdentity": {"type": "IAMUser"}, "additionalEventData": {"MFAUsed": "No"},
+      "responseElements": {"ConsoleLogin": "Failure"}}, "console-login-without-mfa"),   # failed login is not "login without MFA"
+    ({"eventName": "AssumeRole", "eventType": "AwsServiceEvent", "userIdentity": {"type": "Root", "invokedBy": "backup.amazonaws.com"}},
+     "root-account-usage"),                                                              # AWS acting on the root's behalf
+])
+def test_alarm_stays_quiet_on_legitimate_activity(event, alarm):
+    assert alarm not in fired(event)
+
+
+@pytest.mark.parametrize("name", ["DescribeInstances", "ListBuckets", "GetObject", "AssumeRoleWithWebIdentity", "PutLogEvents"])
+def test_ordinary_reads_and_logins_trigger_nothing(name):
+    assert fired(ev(name, arn=APPLY)) == set()
+
+
+def test_every_alarm_is_exercised_by_at_least_one_positive_case():
+    assert {alarm for _, alarm in POSITIVE} == set(PATTERNS)
