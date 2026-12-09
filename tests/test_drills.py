@@ -26,3 +26,22 @@ case "$1 $2" in
 esac
 exit 0
 """
+
+
+@pytest.fixture
+def env(tmp_path):
+    b, s = tmp_path / "bin", tmp_path / "state"
+    b.mkdir(); s.mkdir()
+    (b / "aws").write_text(AWS); (b / "aws").chmod(0o755 | stat.S_IEXEC)
+    (s / "alarm_state").write_text("ALARM")
+    return {"PATH": f"{b}:{os.environ['PATH']}", "STUB_STATE": str(s), "AWS_REGION": "ap-south-1", "POLL_INTERVAL": "0",
+            "DEADLINE_SECONDS": "1", "EVIDENCE_DIR": str(tmp_path / "evidence")}, s, tmp_path / "evidence"
+
+
+def drill(env, name, **over):
+    e, _, _ = env
+    return subprocess.run(["bash", str(DRILL), name], env={**e, **over}, capture_output=True, text=True)
+
+
+def calls(env):
+    return (env[1] / "calls.log").read_text().splitlines() if (env[1] / "calls.log").exists() else []
