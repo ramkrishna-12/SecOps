@@ -120,3 +120,63 @@ def evaluate(pattern, event):
         raise AssertionError(f"unsupported operator {op}")
 
     return parse_or()
+
+
+def fired(event) -> set[str]:
+    return {name for name, pat in PATTERNS.items() if evaluate(pat, event)}
+
+
+# ---------------------------------------------------------------- realistic events
+ACCT = "123456789012"
+role = lambda name, sess="session": f"arn:aws:sts::{ACCT}:assumed-role/{name}/{sess}"
+HUMAN = role("AWSReservedSSO_Admin_0123456789abcdef", "ravan")
+APPLY = role(f"{PROJECT}-ci-apply", "GitHubActions")
+DEPLOY = role(f"{PROJECT}-ci-deploy-production", "GitHubActions")
+INSTANCE = role(f"{PROJECT}-production-app", "i-0abc123def456")
+
+
+def ev(name, arn=HUMAN, source="ec2.amazonaws.com", region=REGION, **extra):
+    base = {"eventName": name, "eventSource": source, "awsRegion": region, "eventType": "AwsApiCall",
+            "userIdentity": {"type": "AssumedRole", "arn": arn}}
+    base.update(extra)
+    return base
+
+
+def test_all_sixteen_alarms_are_defined():
+    assert len(PATTERNS) == 16
+
+
+POSITIVE = [
+    (ev("PutRolePolicy", source="iam.amazonaws.com"), "iam-policy-changes"),
+    (ev("AttachRolePolicy", source="iam.amazonaws.com"), "iam-policy-changes"),
+    (ev("CreateAccessKey", source="iam.amazonaws.com"), "access-key-creation"),
+    (ev("StopLogging", source="cloudtrail.amazonaws.com"), "audit-logging-changes"),
+    (ev("DeleteTrail", source="cloudtrail.amazonaws.com"), "audit-logging-changes"),
+    (ev("DeleteDetector", source="guardduty.amazonaws.com"), "security-controls-disabled"),
+    (ev("DisassociateWebACL", source="wafv2.amazonaws.com"), "security-controls-disabled"),
+    (ev("DeleteFlowLogs"), "security-controls-disabled"),
+    (ev("ScheduleKeyDeletion", source="kms.amazonaws.com"), "security-controls-disabled"),
+    (ev("DeleteRecoveryPoint", source="backup.amazonaws.com"), "security-controls-disabled"),
+    (ev("PutBucketPolicy", source="s3.amazonaws.com"), "s3-exposure-changes"),
+    (ev("PutAccountPublicAccessBlock", source="s3.amazonaws.com"), "s3-exposure-changes"),
+    (ev("RevokeSecurityGroupIngress"), "security-group-changes"),
+    (ev("CreateRoute"), "network-path-changes"),
+    (ev("AttachInternetGateway"), "network-path-changes"),
+    (ev("CreateNatGateway"), "network-path-changes"),
+    (ev("RunInstances"), "unexpected-compute-creation"),
+    (ev("RunInstances", region="us-east-1"), "compute-in-unapproved-region"),
+    (ev("GetSecretValue", source="secretsmanager.amazonaws.com"), "unexpected-secret-read"),
+    (ev("GetSecretValue", arn=INSTANCE, source="secretsmanager.amazonaws.com", errorCode="AccessDenied"), "secret-access-denied"),
+    (ev("SendCommand", source="ssm.amazonaws.com"), "unauthorized-deployment"),
+    (ev("ListUsers", source="iam.amazonaws.com", errorCode="AccessDenied"), "unauthorized-api-calls"),
+    (ev("RunInstances", errorCode="Client.UnauthorizedOperation"), "unauthorized-api-calls"),
+    ({"eventName": "ConsoleLogin", "userIdentity": {"type": "IAMUser", "arn": f"arn:aws:iam::{ACCT}:user/bob"},
+      "additionalEventData": {"MFAUsed": "No"}, "responseElements": {"ConsoleLogin": "Success"}}, "console-login-without-mfa"),
+    ({"eventName": "GetCallerIdentity", "eventType": "AwsApiCall", "userIdentity": {"type": "Root", "arn": f"arn:aws:iam::{ACCT}:root"}},
+     "root-account-usage"),
+    (ev("AuthorizeSecurityGroupIngress", requestParameters={"ipPermissions": {"items": [
+        {"ipProtocol": "tcp", "fromPort": 22, "toPort": 22, "ipRanges": {"items": [{"cidrIp": "0.0.0.0/0"}]}}]}}),
+     "public-security-group-ingress"),
+    (ev("AuthorizeSecurityGroupIngress", requestParameters={"ipPermissions": {"items": [
+        {"ipProtocol": "tcp", "ipv6Ranges": {"items": [{"cidrIpv6": "::/0"}]}}]}}), "public-security-group-ingress"),
+]
