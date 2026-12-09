@@ -69,3 +69,18 @@ def test_access_key_drill_deletes_the_key_before_the_user(env):
     assert drill(env, "access-key-creation").returncode == 0
     c = "\n".join(calls(env))
     assert c.index("delete-access-key") < c.index("iam delete-user")
+
+
+def test_public_sg_drill_opens_8443_to_the_world_then_deletes_the_group_and_watches_two_alarms(env):
+    r = drill(env, "public-security-group")
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = "\n".join(calls(env))
+    assert "--port 8443 --cidr 0.0.0.0/0" in c and "delete-security-group" in c
+    assert c.count("describe-alarms") >= 2
+    assert "public-security-group-ingress" in c and "security-group-changes" in c
+
+
+def test_cleanup_runs_even_if_the_drill_itself_breaks_midway(env):
+    r = drill(env, "public-security-group", FAIL_AUTHORIZE="1")
+    assert r.returncode != 0
+    assert "delete-security-group --region ap-south-1 --group-id sg-999" in "\n".join(calls(env))
