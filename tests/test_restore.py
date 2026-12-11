@@ -51,6 +51,7 @@ def verify(host, **over):
     e, _ = host
     return subprocess.run(["bash", str(VERIFY)], env={**e, **over}, capture_output=True, text=True)
 
+
 def test_verify_succeeds_and_uses_the_pinned_deployed_image(host):
     r = verify(host)
     assert r.returncode == 0 and "readable" in r.stdout
@@ -63,7 +64,7 @@ def test_verify_succeeds_and_uses_the_pinned_deployed_image(host):
 def test_verify_fails_when_the_restored_database_is_empty(host):
     r = verify(host, STUB_VERIFY_JSON='{"users": 0, "documents": 0, "newest_document_epoch": 0}')
     assert r.returncode == 4 and "NOT usable" in r.stdout
-    
+
 
 def test_verify_credentials_stay_off_command_lines_and_envfile_is_removed(host):
     verify(host)
@@ -131,6 +132,7 @@ def run_drill(drill, *args, **over):
     env, _, _ = drill
     return subprocess.run(["bash", str(RESTORE), *args], env={**env, **over}, capture_output=True, text=True)
 
+
 def deletes(drill):
     f = drill[1] / "deletes.log"
     return f.read_text().splitlines() if f.exists() else []
@@ -150,6 +152,7 @@ def test_pitr_drill_passes_writes_evidence_and_deletes_only_the_copy(drill):
     assert len(d) == 1 and "-restore-test-" in d[0] and "--skip-final-snapshot" in d[0]
     assert "--db-instance-identifier secure-devsecops-production-db " not in d[0] + " "  # never the real database
 
+
 def test_rpo_over_target_fails_but_still_cleans_up(drill):
     (drill[1] / "latest_restorable").write_text(iso(datetime.now(timezone.utc) - timedelta(hours=2)))
     r = run_drill(drill, "production")
@@ -160,3 +163,29 @@ def test_rpo_over_target_fails_but_still_cleans_up(drill):
 def test_rto_over_target_fails(drill):
     r = run_drill(drill, "staging", WAIT_SECONDS="2", RTO_TARGET_SECONDS="1")
     assert r.returncode == 1 and "RTO" in r.stdout and len(deletes(drill)) == 1
+
+
+def test_failed_data_verification_fails_the_drill(drill):
+    r = run_drill(drill, "production", STUB_SSM_STATUS="Failed")
+    assert r.returncode == 1 and "data verification failed" in r.stdout
+    assert len(deletes(drill)) == 1
+
+
+def test_if_the_restore_itself_fails_nothing_is_deleted(drill):
+    r = run_drill(drill, "production", FAIL_RESTORE="1")
+    assert r.returncode != 0 and deletes(drill) == []
+
+
+def test_snapshot_mode_uses_the_newest_snapshot_and_its_age_as_rpo(drill):
+    r = run_drill(drill, "production", "snapshot", RPO_TARGET_SECONDS="999999")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "--db-snapshot-identifier rds:snap-1" in (drill[1] / "restore.args").read_text()
+    report = next(drill[2].glob("restore-test-production-*.md")).read_text()
+    rpo = int(re.search(r"RPO observed.*?\*\*(\d+) s\*\*", report).group(1))
+    assert 3 * 3600 - 60 <= rpo <= 3 * 3600 + 60
+
+
+@pytest.mark.parametrize("args", [("dev",), ("production", "magic"), ("",)])
+def test_bad_arguments_are_rejected_before_any_aws_call(drill, args):
+    r = run_drill(drill, *args)
+    assert r.returncode != 0 and not (drill[1] / "calls.log").exists()
