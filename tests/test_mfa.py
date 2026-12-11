@@ -23,28 +23,28 @@ def enroll(client, headers) -> str:
     return r.json()["secret"]
 
 
-# def test_admin_functions_need_a_second_factor(client):
-#     login_ok(client, *ADMIN)
-#     assert client.get("/me").json()["mfa"] is False
-#     r = client.get("/admin/users")
-#     assert r.status_code == 403 and r.json()["detail"] == "MFA required"
+def test_admin_functions_need_a_second_factor(client):
+    login_ok(client, *ADMIN)
+    assert client.get("/me").json()["mfa"] is False
+    r = client.get("/admin/users")
+    assert r.status_code == 403 and r.json()["detail"] == "MFA required"
 
 
-# def test_enrolment_then_login_requires_otp(client):
-#     h = login_ok(client, *ADMIN)
-#     secret = enroll(client, h)
-#     activation_code = pyotp.TOTP(secret).now()
-#     assert client.post("/auth/mfa/activate", json={"code": activation_code}, headers=h).status_code == 204
-#     assert client.get("/me").status_code == 401  # enrolment ends the old session
+def test_enrolment_then_login_requires_otp(client):
+    h = login_ok(client, *ADMIN)
+    secret = enroll(client, h)
+    activation_code = pyotp.TOTP(secret).now()
+    assert client.post("/auth/mfa/activate", json={"code": activation_code}, headers=h).status_code == 204
+    assert client.get("/me").status_code == 401  # enrolment ends the old session
 
-#     r = login(client, *ADMIN)
-#     assert r.status_code == 401 and r.json()["detail"] == "MFA code required"
-#     assert login(client, *ADMIN, otp="000000").status_code == 401
-#     assert login(client, *ADMIN, otp=activation_code).status_code == 401  # activation code can't be replayed
+    r = login(client, *ADMIN)
+    assert r.status_code == 401 and r.json()["detail"] == "MFA code required"
+    assert login(client, *ADMIN, otp="000000").status_code == 401
+    assert login(client, *ADMIN, otp=activation_code).status_code == 401  # activation code can't be replayed
 
-#     r = login(client, *ADMIN, otp=next_code(secret))
-#     assert r.status_code == 200 and r.json()["mfa"] is True
-#     assert client.get("/admin/users").status_code == 200
+    r = login(client, *ADMIN, otp=next_code(secret))
+    assert r.status_code == 200 and r.json()["mfa"] is True
+    assert client.get("/admin/users").status_code == 200
 
 
 # def test_otp_cannot_be_replayed(client):
