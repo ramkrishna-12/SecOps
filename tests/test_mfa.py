@@ -164,12 +164,12 @@ def test_safe_rotation_migrates_each_users_secret_on_their_next_login(store):
     assert MfaService(NEW_KEY).decrypt(store.get_user("admin").totp_secret_enc) == secret  # ...and can read every secret
 
 
-# def test_previous_key_validation():
-#     import pytest as _pt
-#     with _pt.raises(RuntimeError):
-#         make_settings(mfa_secret_previous="short")
-#     with _pt.raises(RuntimeError):
-#         make_settings(mfa_secret_previous=make_settings().mfa_secret)
-#     with _pt.raises(RuntimeError):
-#         make_settings(mfa_secret_previous=make_settings().jwt_secret)
-#     assert make_settings(mfa_secret_previous=OLD_KEY).mfa_secret_previous == OLD_KEY
+def test_previous_key_validation():
+    import pytest as _pt
+    with _pt.raises(RuntimeError):
+        make_settings(mfa_secret_previous="short")
+    with _pt.raises(RuntimeError):
+        make_settings(mfa_secret_previous=make_settings().mfa_secret)
+    with _pt.raises(RuntimeError):
+        make_settings(mfa_secret_previous=make_settings().jwt_secret)
+    assert make_settings(mfa_secret_previous=OLD_KEY).mfa_secret_previous == OLD_KEY
