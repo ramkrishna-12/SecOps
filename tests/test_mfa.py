@@ -138,30 +138,30 @@ def test_rotation_previous_key_still_reads_old_data_and_new_key_writes():
     assert MfaService(NEW_KEY).decrypt(fresh) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # new key alone suffices afterwards
 
 
-# def test_rotating_the_key_without_a_previous_key_locks_users_out_which_is_why_the_seed_script_never_does_it(store):
-#     first = make_client(store, mfa_secret=OLD_KEY)
-#     h = login_ok(first, *ADMIN)
-#     secret = enroll(first, h)
-#     assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
+def test_rotating_the_key_without_a_previous_key_locks_users_out_which_is_why_the_seed_script_never_does_it(store):
+    first = make_client(store, mfa_secret=OLD_KEY)
+    h = login_ok(first, *ADMIN)
+    secret = enroll(first, h)
+    assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
 
-#     unsafe = make_client(store, mfa_secret=NEW_KEY)  # key swapped with no fallback
-#     assert login(unsafe, *ADMIN, otp=next_code(secret)).status_code == 401  # admin is locked out
+    unsafe = make_client(store, mfa_secret=NEW_KEY)  # key swapped with no fallback
+    assert login(unsafe, *ADMIN, otp=next_code(secret)).status_code == 401  # admin is locked out
 
 
-# def test_safe_rotation_migrates_each_users_secret_on_their_next_login(store):
-#     first = make_client(store, mfa_secret=OLD_KEY)
-#     h = login_ok(first, *ADMIN)
-#     secret = enroll(first, h)
-#     assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
-#     before = store.get_user("admin").totp_secret_enc
+def test_safe_rotation_migrates_each_users_secret_on_their_next_login(store):
+    first = make_client(store, mfa_secret=OLD_KEY)
+    h = login_ok(first, *ADMIN)
+    secret = enroll(first, h)
+    assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
+    before = store.get_user("admin").totp_secret_enc
 
-#     rotated = make_client(store, mfa_secret=NEW_KEY, mfa_secret_previous=OLD_KEY)
-#     assert login(rotated, *ADMIN, otp=next_code(secret)).status_code == 200  # still works during the rotation
-#     after = store.get_user("admin").totp_secret_enc
-#     assert after != before and MfaService(NEW_KEY).decrypt(after) == secret  # migrated; new key alone can read it
+    rotated = make_client(store, mfa_secret=NEW_KEY, mfa_secret_previous=OLD_KEY)
+    assert login(rotated, *ADMIN, otp=next_code(secret)).status_code == 200  # still works during the rotation
+    after = store.get_user("admin").totp_secret_enc
+    assert after != before and MfaService(NEW_KEY).decrypt(after) == secret  # migrated; new key alone can read it
 
-#     make_client(store, mfa_secret=NEW_KEY)  # the previous key can now be dropped: the app still starts...
-#     assert MfaService(NEW_KEY).decrypt(store.get_user("admin").totp_secret_enc) == secret  # ...and can read every secret
+    make_client(store, mfa_secret=NEW_KEY)  # the previous key can now be dropped: the app still starts...
+    assert MfaService(NEW_KEY).decrypt(store.get_user("admin").totp_secret_enc) == secret  # ...and can read every secret
 
 
 # def test_previous_key_validation():
