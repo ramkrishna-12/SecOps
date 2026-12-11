@@ -123,19 +123,19 @@ def test_match_step_window_and_input_validation():
     assert make_settings()  # sanity
 
 
-# # ---------------------------------------------------------------- MFA encryption-key rotation
-# OLD_KEY = "old-mfa-encryption-key-" + "o" * 30
-# NEW_KEY = "new-mfa-encryption-key-" + "n" * 30
+# ---------------------------------------------------------------- MFA encryption-key rotation
+OLD_KEY = "old-mfa-encryption-key-" + "o" * 30
+NEW_KEY = "new-mfa-encryption-key-" + "n" * 30
 
 
-# def test_rotation_previous_key_still_reads_old_data_and_new_key_writes():
-#     old, rotated = MfaService(OLD_KEY), MfaService(NEW_KEY, previous=OLD_KEY)
-#     token = old.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
-#     assert rotated.decrypt(token) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
-#     assert not rotated.is_current(token)
-#     fresh = rotated.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
-#     assert rotated.is_current(fresh)
-#     assert MfaService(NEW_KEY).decrypt(fresh) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # new key alone suffices afterwards
+def test_rotation_previous_key_still_reads_old_data_and_new_key_writes():
+    old, rotated = MfaService(OLD_KEY), MfaService(NEW_KEY, previous=OLD_KEY)
+    token = old.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+    assert rotated.decrypt(token) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    assert not rotated.is_current(token)
+    fresh = rotated.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+    assert rotated.is_current(fresh)
+    assert MfaService(NEW_KEY).decrypt(fresh) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # new key alone suffices afterwards
 
 
 # def test_rotating_the_key_without_a_previous_key_locks_users_out_which_is_why_the_seed_script_never_does_it(store):
