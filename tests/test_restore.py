@@ -111,3 +111,22 @@ case "$1 $2" in
   "sts get-caller-identity") echo arn:aws:sts::1:assumed-role/Admin/me ;;
 esac
 """
+
+
+@pytest.fixture
+def drill(tmp_path):
+    b, s = tmp_path / "bin", tmp_path / "state"
+    b.mkdir(); s.mkdir()
+    (b / "aws").write_text(R_AWS); (b / "aws").chmod(0o755 | stat.S_IEXEC)
+    now = datetime.now(timezone.utc)
+    (s / "latest_restorable").write_text(iso(now - timedelta(seconds=120)))
+    (s / "snapshot_time").write_text(iso(now - timedelta(hours=3)))
+    env = {"PATH": f"{b}:{os.environ['PATH']}", "STUB_STATE": str(s), "AWS_REGION": "ap-south-1", "POLL_INTERVAL": "0",
+           "DEADLINE_SECONDS": "5", "EVIDENCE_DIR": str(tmp_path / "evidence"),
+           "STUB_VERIFY_JSON": '{"users": 3, "documents": 7, "newest_document_epoch": 1700000000}'}
+    return env, s, tmp_path / "evidence"
+
+
+def run_drill(drill, *args, **over):
+    env, _, _ = drill
+    return subprocess.run(["bash", str(RESTORE), *args], env={**env, **over}, capture_output=True, text=True)
