@@ -74,3 +74,15 @@ def test_verify_credentials_stay_off_command_lines_and_envfile_is_removed(host):
     assert (s / "env.mode").read_text().strip() == "600"
     assert not (Path(host[0]["RUN_DIR"]) / "restore-verify.env").exists()
 
+
+@pytest.mark.parametrize("bad", ["evil.example.com", "db; rm -rf /", "x.rds.amazonaws.com.evil.io", "$(id).rds.amazonaws.com", ""])
+def test_verify_only_talks_to_rds_endpoints(host, bad):
+    r = verify(host, RESTORE_HOST=bad)
+    assert r.returncode != 0
+    assert not (host[1] / "calls.log").exists()
+
+
+def test_verify_needs_a_deployed_image(host):
+    (Path(host[0]["STATE_DIR"]) / "current_digest").unlink()
+    assert verify(host).returncode == 2
+
