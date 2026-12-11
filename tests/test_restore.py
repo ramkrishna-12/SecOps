@@ -149,3 +149,14 @@ def test_pitr_drill_passes_writes_evidence_and_deletes_only_the_copy(drill):
     d = deletes(drill)
     assert len(d) == 1 and "-restore-test-" in d[0] and "--skip-final-snapshot" in d[0]
     assert "--db-instance-identifier secure-devsecops-production-db " not in d[0] + " "  # never the real database
+
+def test_rpo_over_target_fails_but_still_cleans_up(drill):
+    (drill[1] / "latest_restorable").write_text(iso(datetime.now(timezone.utc) - timedelta(hours=2)))
+    r = run_drill(drill, "production")
+    assert r.returncode == 1 and "RPO" in r.stdout and "FAIL" in r.stdout
+    assert len(deletes(drill)) == 1
+
+
+def test_rto_over_target_fails(drill):
+    r = run_drill(drill, "staging", WAIT_SECONDS="2", RTO_TARGET_SECONDS="1")
+    assert r.returncode == 1 and "RTO" in r.stdout and len(deletes(drill)) == 1
