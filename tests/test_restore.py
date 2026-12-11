@@ -50,3 +50,16 @@ def host(tmp_path):
 def verify(host, **over):
     e, _ = host
     return subprocess.run(["bash", str(VERIFY)], env={**e, **over}, capture_output=True, text=True)
+
+def test_verify_succeeds_and_uses_the_pinned_deployed_image(host):
+    r = verify(host)
+    assert r.returncode == 0 and "readable" in r.stdout
+    run = (host[1] / "run.log").read_text()
+    assert f"{REPO}@{DIGEST}" in run
+    for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--rm"):
+        assert flag in run
+
+
+def test_verify_fails_when_the_restored_database_is_empty(host):
+    r = verify(host, STUB_VERIFY_JSON='{"users": 0, "documents": 0, "newest_document_epoch": 0}')
+    assert r.returncode == 4 and "NOT usable" in r.stdout
