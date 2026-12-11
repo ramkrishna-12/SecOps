@@ -130,3 +130,22 @@ def drill(tmp_path):
 def run_drill(drill, *args, **over):
     env, _, _ = drill
     return subprocess.run(["bash", str(RESTORE), *args], env={**env, **over}, capture_output=True, text=True)
+
+def deletes(drill):
+    f = drill[1] / "deletes.log"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def test_pitr_drill_passes_writes_evidence_and_deletes_only_the_copy(drill):
+    r = run_drill(drill, "production")
+    assert r.returncode == 0, r.stdout + r.stderr
+    report = next(drill[2].glob("restore-test-production-*.md")).read_text()
+    assert "**PASS**" in report and "RPO observed" in report and "RTO observed" in report
+    rpo = int(re.search(r"RPO observed.*?\*\*(\d+) s\*\*", report).group(1))
+    assert 100 <= rpo <= 200  # the stub's data point was 120 s old
+    args = (drill[1] / "restore.args").read_text()
+    for needle in ("--use-latest-restorable-time", "--no-publicly-accessible", "subnet-grp", "sg-111", "sg-222", "--no-deletion-protection"):
+        assert needle in args
+    d = deletes(drill)
+    assert len(d) == 1 and "-restore-test-" in d[0] and "--skip-final-snapshot" in d[0]
+    assert "--db-instance-identifier secure-devsecops-production-db " not in d[0] + " "  # never the real database
