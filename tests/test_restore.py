@@ -86,3 +86,28 @@ def test_verify_needs_a_deployed_image(host):
     (Path(host[0]["STATE_DIR"]) / "current_digest").unlink()
     assert verify(host).returncode == 2
 
+
+# ----------------------------------------------------------------------------- restore-test.sh (operator drill)
+R_AWS = r"""#!/bin/bash
+S="$STUB_STATE"; echo "aws $*" >> "$S/calls.log"
+q=""; for ((i=1;i<=$#;i++)); do [ "${!i}" = "--query" ] && { j=$((i+1)); q="${!j}"; }; done
+case "$1 $2" in
+  "rds describe-db-instances")
+    case "$q" in
+      *DBSubnetGroupName*) echo subnet-grp ;; *VpcSecurityGroupId*) printf 'sg-111\tsg-222\n' ;;
+      *DBInstanceClass*) echo db.t4g.micro ;; *DBParameterGroupName*) echo pg-name ;;
+      *LatestRestorableTime*) cat "$S/latest_restorable" ;;
+      *Endpoint.Address*) echo restore.abc.ap-south-1.rds.amazonaws.com ;;
+    esac ;;
+  "rds describe-db-snapshots")
+    case "$q" in *].DBSnapshotIdentifier*) echo rds:snap-1 ;; *].SnapshotCreateTime*) cat "$S/snapshot_time" ;; esac ;;
+  "rds restore-db-instance-to-point-in-time"|"rds restore-db-instance-from-db-snapshot")
+    [ "${FAIL_RESTORE:-0}" = 1 ] && exit 1; echo "$*" > "$S/restore.args" ;;
+  "rds wait") sleep "${WAIT_SECONDS:-0}" ;;
+  "rds delete-db-instance") echo "$*" >> "$S/deletes.log" ;;
+  "ssm send-command") echo cmd-1 ;;
+  "ssm list-command-invocations")
+    if [[ "$q" == *CommandPlugins* ]]; then echo "RESTORE-VERIFY ${STUB_VERIFY_JSON}"; else printf 'i-1\t%s\n' "${STUB_SSM_STATUS:-Success}"; fi ;;
+  "sts get-caller-identity") echo arn:aws:sts::1:assumed-role/Admin/me ;;
+esac
+"""
