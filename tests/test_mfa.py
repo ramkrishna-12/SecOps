@@ -99,28 +99,28 @@ def test_admin_password_comes_from_secrets_manager_and_keeps_mfa(store):
     assert r.status_code == 200 and r.json()["mfa"] is True  # MFA enrolment survived
 
 
-# def test_mfa_service_roundtrip_and_tamper_detection():
-#     svc = MfaService("k" * 40)
-#     enc = svc.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
-#     assert svc.decrypt(enc) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
-#     with pytest.raises(MfaError):
-#         svc.decrypt(enc[:-3] + "AAA")
-#     with pytest.raises(MfaError):
-#         MfaService("other-key-" + "x" * 40).decrypt(enc)
+def test_mfa_service_roundtrip_and_tamper_detection():
+    svc = MfaService("k" * 40)
+    enc = svc.encrypt("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+    assert svc.decrypt(enc) == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    with pytest.raises(MfaError):
+        svc.decrypt(enc[:-3] + "AAA")
+    with pytest.raises(MfaError):
+        MfaService("other-key-" + "x" * 40).decrypt(enc)
 
 
-# def test_match_step_window_and_input_validation():
-#     secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
-#     now = 1_700_000_000.0
-#     totp = pyotp.TOTP(secret)
-#     base = int(now // 30)
-#     assert MfaService.match_step(secret, totp.at(now), now) == base
-#     assert MfaService.match_step(secret, totp.at(now - 30), now) == base - 1
-#     assert MfaService.match_step(secret, totp.at(now + 30), now) == base + 1
-#     assert MfaService.match_step(secret, totp.at(now + 90), now) is None
-#     for bad in ("", "12345", "1234567", "abcdef", "12 456"):
-#         assert MfaService.match_step(secret, bad, now) is None
-#     assert make_settings()  # sanity
+def test_match_step_window_and_input_validation():
+    secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    now = 1_700_000_000.0
+    totp = pyotp.TOTP(secret)
+    base = int(now // 30)
+    assert MfaService.match_step(secret, totp.at(now), now) == base
+    assert MfaService.match_step(secret, totp.at(now - 30), now) == base - 1
+    assert MfaService.match_step(secret, totp.at(now + 30), now) == base + 1
+    assert MfaService.match_step(secret, totp.at(now + 90), now) is None
+    for bad in ("", "12345", "1234567", "abcdef", "12 456"):
+        assert MfaService.match_step(secret, bad, now) is None
+    assert make_settings()  # sanity
 
 
 # # ---------------------------------------------------------------- MFA encryption-key rotation
