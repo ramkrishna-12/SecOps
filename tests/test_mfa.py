@@ -47,21 +47,21 @@ def test_enrolment_then_login_requires_otp(client):
     assert client.get("/admin/users").status_code == 200
 
 
-# def test_otp_cannot_be_replayed(client):
-#     h = login_ok(client, *ADMIN)
-#     secret = enroll(client, h)
-#     assert client.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
-#     code = next_code(secret)
-#     assert login(client, *ADMIN, otp=code).status_code == 200
-#     client.cookies.clear()
-#     assert login(client, *ADMIN, otp=code).status_code == 401  # same code, same time-step
+def test_otp_cannot_be_replayed(client):
+    h = login_ok(client, *ADMIN)
+    secret = enroll(client, h)
+    assert client.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
+    code = next_code(secret)
+    assert login(client, *ADMIN, otp=code).status_code == 200
+    client.cookies.clear()
+    assert login(client, *ADMIN, otp=code).status_code == 401  # same code, same time-step
 
 
-# def test_wrong_activation_code_leaves_mfa_disabled(client):
-#     h = login_ok(client, *ADMIN)
-#     enroll(client, h)
-#     assert client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code == 401
-#     assert client.get("/me").status_code == 200  # session untouched, MFA still off
+def test_wrong_activation_code_leaves_mfa_disabled(client):
+    h = login_ok(client, *ADMIN)
+    enroll(client, h)
+    assert client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code == 401
+    assert client.get("/me").status_code == 200  # session untouched, MFA still off
 
 
 # def test_cannot_enroll_twice_or_activate_without_enrolling(client):
