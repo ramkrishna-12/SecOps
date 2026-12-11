@@ -63,3 +63,14 @@ def test_verify_succeeds_and_uses_the_pinned_deployed_image(host):
 def test_verify_fails_when_the_restored_database_is_empty(host):
     r = verify(host, STUB_VERIFY_JSON='{"users": 0, "documents": 0, "newest_document_epoch": 0}')
     assert r.returncode == 4 and "NOT usable" in r.stdout
+    
+
+def test_verify_credentials_stay_off_command_lines_and_envfile_is_removed(host):
+    verify(host)
+    s = host[1]
+    assert "db-pass-from-sm" not in (s / "calls.log").read_text() + (s / "run.log").read_text()
+    content = (s / "env.copy").read_text()
+    assert "DB_PASSWORD=db-pass-from-sm" in content and "DB_HOST=restore.abc" in content
+    assert (s / "env.mode").read_text().strip() == "600"
+    assert not (Path(host[0]["RUN_DIR"]) / "restore-verify.env").exists()
+
