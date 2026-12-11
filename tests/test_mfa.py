@@ -80,23 +80,23 @@ def test_activation_attempts_are_rate_limited(client):
     assert codes[-1] == 429
 
 
-# def test_totp_secret_is_encrypted_at_rest(client, store):
-#     h = login_ok(client, *ADMIN)
-#     secret = enroll(client, h)
-#     stored = store.get_user("admin").totp_secret_enc
-#     assert stored and secret not in stored
+def test_totp_secret_is_encrypted_at_rest(client, store):
+    h = login_ok(client, *ADMIN)
+    secret = enroll(client, h)
+    stored = store.get_user("admin").totp_secret_enc
+    assert stored and secret not in stored
 
 
-# def test_admin_password_comes_from_secrets_manager_and_keeps_mfa(store):
-#     first = make_client(store, seed_users=(), admin_password="first-admin-password-1")
-#     h = login_ok(first, "admin", "first-admin-password-1")
-#     secret = enroll(first, h)
-#     assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
+def test_admin_password_comes_from_secrets_manager_and_keeps_mfa(store):
+    first = make_client(store, seed_users=(), admin_password="first-admin-password-1")
+    h = login_ok(first, "admin", "first-admin-password-1")
+    secret = enroll(first, h)
+    assert first.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
 
-#     rotated = make_client(store, seed_users=(), admin_password="rotated-admin-password-2")  # new deploy, rotated secret
-#     assert login(rotated, "admin", "first-admin-password-1").status_code == 401
-#     r = login(rotated, "admin", "rotated-admin-password-2", otp=next_code(secret))
-#     assert r.status_code == 200 and r.json()["mfa"] is True  # MFA enrolment survived
+    rotated = make_client(store, seed_users=(), admin_password="rotated-admin-password-2")  # new deploy, rotated secret
+    assert login(rotated, "admin", "first-admin-password-1").status_code == 401
+    r = login(rotated, "admin", "rotated-admin-password-2", otp=next_code(secret))
+    assert r.status_code == 200 and r.json()["mfa"] is True  # MFA enrolment survived
 
 
 # def test_mfa_service_roundtrip_and_tamper_detection():
