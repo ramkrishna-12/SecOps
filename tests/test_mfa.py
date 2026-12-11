@@ -64,20 +64,20 @@ def test_wrong_activation_code_leaves_mfa_disabled(client):
     assert client.get("/me").status_code == 200  # session untouched, MFA still off
 
 
-# def test_cannot_enroll_twice_or_activate_without_enrolling(client):
-#     h = login_ok(client, "alice", "alice-password-123")
-#     assert client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code == 409
-#     secret = enroll(client, h)
-#     assert client.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
-#     h2 = login_ok(client, "alice", "alice-password-123", otp=next_code(secret))
-#     assert client.post("/auth/mfa/enroll", headers=h2).status_code == 409
+def test_cannot_enroll_twice_or_activate_without_enrolling(client):
+    h = login_ok(client, "alice", "alice-password-123")
+    assert client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code == 409
+    secret = enroll(client, h)
+    assert client.post("/auth/mfa/activate", json={"code": pyotp.TOTP(secret).now()}, headers=h).status_code == 204
+    h2 = login_ok(client, "alice", "alice-password-123", otp=next_code(secret))
+    assert client.post("/auth/mfa/enroll", headers=h2).status_code == 409
 
 
-# def test_activation_attempts_are_rate_limited(client):
-#     h = login_ok(client, *ADMIN)
-#     enroll(client, h)
-#     codes = [client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code for _ in range(6)]
-#     assert codes[-1] == 429
+def test_activation_attempts_are_rate_limited(client):
+    h = login_ok(client, *ADMIN)
+    enroll(client, h)
+    codes = [client.post("/auth/mfa/activate", json={"code": "123456"}, headers=h).status_code for _ in range(6)]
+    assert codes[-1] == 429
 
 
 # def test_totp_secret_is_encrypted_at_rest(client, store):
