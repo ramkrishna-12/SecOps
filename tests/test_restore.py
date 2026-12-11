@@ -32,3 +32,21 @@ case "$1 $2" in
   "secretsmanager get-secret-value") echo '{"username":"appadmin","password":"db-pass-from-sm"}' ;;
 esac
 """
+
+
+@pytest.fixture
+def host(tmp_path):
+    b, s = tmp_path / "bin", tmp_path / "state"
+    b.mkdir(); s.mkdir()
+    for n, body in (("docker", V_DOCKER), ("aws", V_AWS)):
+        (b / n).write_text(body); (b / n).chmod(0o755 | stat.S_IEXEC)
+    opt = tmp_path / "opt"; opt.mkdir(); (opt / "current_digest").write_text(DIGEST)
+    return {"PATH": f"{b}:{os.environ['PATH']}", "STUB_STATE": str(s), "STATE_DIR": str(opt), "RUN_DIR": str(tmp_path / "run"),
+            "REPOSITORY": REPO, "REGION": "ap-south-1", "DB_SECRET_ARN": "arn:x:secret:db", "DB_NAME": "app",
+            "STUB_VERIFY_JSON": '{"users": 3, "documents": 7, "newest_document_epoch": 1700000000}',
+            "RESTORE_HOST": "restore.abc.ap-south-1.rds.amazonaws.com"}, s
+
+
+def verify(host, **over):
+    e, _ = host
+    return subprocess.run(["bash", str(VERIFY)], env={**e, **over}, capture_output=True, text=True)
