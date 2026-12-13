@@ -98,3 +98,17 @@ def test_drop_previous_completes_the_rotation(env):
     assert run(env, "production", "--rotate", "drop-previous").returncode == 0
     assert "mfa_secret_previous" not in stored(env)
     assert run(env, "production", "--rotate", "drop-previous").returncode == 1  # nothing left to drop
+    
+
+
+def test_rotating_an_unseeded_secret_is_refused(env):
+    r = run(env, "staging", "--rotate", "jwt")
+    assert r.returncode == 1 and "not seeded" in r.stderr
+
+
+@pytest.mark.parametrize("args", [(), ("dev",), ("staging", "--rotate", "everything"), ("staging", "--bogus")])
+def test_bad_usage_is_rejected_before_any_aws_write(env, args):
+    r = run(env, *args)
+    assert r.returncode == 2
+    calls = (env[1] / "calls.log").read_text() if (env[1] / "calls.log").exists() else ""
+    assert "put-secret-value" not in calls
