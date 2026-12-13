@@ -45,3 +45,20 @@ def test_first_seed_creates_all_three_values_with_adequate_length(env):
     assert set(d) == {"jwt_secret", "mfa_secret", "admin_password"}
     assert len(d["jwt_secret"]) == 64 and len(d["mfa_secret"]) == 64 and len(d["admin_password"]) == 28
     assert d["jwt_secret"] != d["mfa_secret"] and d["jwt_secret"].isalnum()
+
+
+def test_secret_values_never_appear_in_argv_or_output(env):
+    r = run(env, "staging")
+    d = stored(env)
+    calls = (env[1] / "calls.log").read_text()
+    for v in d.values():
+        assert v not in calls and v not in r.stdout + r.stderr
+    assert "file://" in calls  # uploaded from a file, not from the command line
+
+
+def test_reseeding_is_refused_so_mfa_enrolments_survive(env):
+    run(env, "staging")
+    before = stored(env)
+    r = run(env, "staging")
+    assert r.returncode == 1 and "already seeded" in r.stderr
+    assert stored(env) == before
