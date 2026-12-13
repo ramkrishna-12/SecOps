@@ -81,3 +81,20 @@ def test_mfa_key_rotation_keeps_the_old_key_as_previous(env):
     after = stored(env)
     assert after["mfa_secret_previous"] == before["mfa_secret"] and after["mfa_secret"] != before["mfa_secret"]
     assert after["jwt_secret"] == before["jwt_secret"] and after["admin_password"] == before["admin_password"]
+
+
+def test_cannot_start_a_second_mfa_rotation_before_finishing_the_first(env):
+    run(env, "production")
+    run(env, "production", "--rotate", "mfa-key")
+    mid = stored(env)
+    r = run(env, "production", "--rotate", "mfa-key")
+    assert r.returncode == 1 and "finish the last rotation" in r.stderr
+    assert stored(env) == mid
+
+
+def test_drop_previous_completes_the_rotation(env):
+    run(env, "production")
+    run(env, "production", "--rotate", "mfa-key")
+    assert run(env, "production", "--rotate", "drop-previous").returncode == 0
+    assert "mfa_secret_previous" not in stored(env)
+    assert run(env, "production", "--rotate", "drop-previous").returncode == 1  # nothing left to drop
