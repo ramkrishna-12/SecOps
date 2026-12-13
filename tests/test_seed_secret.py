@@ -62,3 +62,22 @@ def test_reseeding_is_refused_so_mfa_enrolments_survive(env):
     r = run(env, "staging")
     assert r.returncode == 1 and "already seeded" in r.stderr
     assert stored(env) == before
+
+
+@pytest.mark.parametrize("what, field", [("jwt", "jwt_secret"), ("admin", "admin_password")])
+def test_rotation_changes_only_the_named_field(env, what, field):
+    run(env, "staging")
+    before = stored(env)
+    assert run(env, "staging", "--rotate", what).returncode == 0
+    after = stored(env)
+    assert after[field] != before[field]
+    assert all(after[k] == before[k] for k in before if k != field)
+
+
+def test_mfa_key_rotation_keeps_the_old_key_as_previous(env):
+    run(env, "production")
+    before = stored(env)
+    assert run(env, "production", "--rotate", "mfa-key").returncode == 0
+    after = stored(env)
+    assert after["mfa_secret_previous"] == before["mfa_secret"] and after["mfa_secret"] != before["mfa_secret"]
+    assert after["jwt_secret"] == before["jwt_secret"] and after["admin_password"] == before["admin_password"]
