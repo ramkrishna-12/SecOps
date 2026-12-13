@@ -19,3 +19,29 @@ case "$1 $2" in
 esac
 exit 0
 """
+
+
+@pytest.fixture
+def env(tmp_path):
+    b, s = tmp_path / "bin", tmp_path / "state"
+    b.mkdir(); s.mkdir()
+    (b / "aws").write_text(AWS); (b / "aws").chmod(0o755 | stat.S_IEXEC)
+    return {"PATH": f"{b}:{os.environ['PATH']}", "STUB_STATE": str(s), "AWS_REGION": "ap-south-1",
+            "XDG_RUNTIME_DIR": str(tmp_path)}, s
+
+
+def run(env, *args):
+    return subprocess.run(["bash", str(SCRIPT), *args], env=env[0], capture_output=True, text=True)
+
+
+def stored(env) -> dict:
+    return json.loads((env[1] / "secret.json").read_text())
+
+
+def test_first_seed_creates_all_three_values_with_adequate_length(env):
+    r = run(env, "staging")
+    assert r.returncode == 0, r.stderr
+    d = stored(env)
+    assert set(d) == {"jwt_secret", "mfa_secret", "admin_password"}
+    assert len(d["jwt_secret"]) == 64 and len(d["mfa_secret"]) == 64 and len(d["admin_password"]) == 28
+    assert d["jwt_secret"] != d["mfa_secret"] and d["jwt_secret"].isalnum()
