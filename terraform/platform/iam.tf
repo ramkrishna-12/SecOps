@@ -230,3 +230,217 @@ module "ci_build" {
   allowed_subs      = ["repo:${local.repo}:ref:refs/heads/main"]
   policy_json       = data.aws_iam_policy_document.ci_build.json
 }
+
+# ---- 3. APPLY role: only reachable from the GitHub Environment "infra-prod" (manual approval). ----
+data "aws_iam_policy_document" "ci_apply" {
+  statement {
+    sid       = "StateReadWrite"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${local.state_arn}/platform/terraform.tfstate", "${local.state_arn}/platform/terraform.tfstate.tflock"]
+  }
+  statement {
+    sid       = "ListStateBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [local.state_arn]
+  }
+  statement {
+    sid       = "UseStateKey"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+    resources = [var.state_kms_key_arn]
+  }
+  statement {
+    sid       = "ManageInfrastructureInOneRegion"
+    actions   = ["ec2:*", "ecr:*", "kms:*", "logs:*"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.region]
+    }
+  }
+  statement {
+    sid       = "ManageProjectBuckets"
+    actions   = ["s3:*"]
+    resources = ["arn:${local.partition}:s3:::${var.project}-*", "arn:${local.partition}:s3:::${var.project}-*/*"]
+  }
+  statement {
+    sid       = "AccountPublicAccessBlock"
+    actions   = ["s3:GetAccountPublicAccessBlock", "s3:PutAccountPublicAccessBlock"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "ManageProjectRolesAndPolicies"
+    actions = [
+      "iam:GetRole", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:GetRolePolicy",
+      "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
+      "iam:DeleteRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
+      "iam:ListInstanceProfilesForRole", "iam:PassRole",
+      "iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion",
+      "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:TagPolicy", "iam:UntagPolicy",
+      "iam:GetOpenIDConnectProvider",
+    ]
+    resources = ["${local.role_prefix}-*", "${local.policy_prefix}-*", aws_iam_openid_connect_provider.github.arn]
+  }
+  statement {
+    sid = "ManageRuntimeServicesInOneRegion"
+    actions = [
+      "ssm:*", "rds:*", "elasticloadbalancing:*", "wafv2:*", "acm:*", "secretsmanager:*", "cloudwatch:*",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.region]
+    }
+  }
+  statement {
+    sid = "ManageDnsForCertificateValidation"
+    actions = [
+      "route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:GetHostedZone",
+      "route53:GetChange", "route53:ListTagsForResource",
+    ]
+    resources = ["arn:${local.partition}:route53:::hostedzone/*", "arn:${local.partition}:route53:::change/*"]
+  }
+  statement {
+    sid = "ManageInstanceProfiles"
+    actions = [
+      "iam:CreateInstanceProfile", "iam:DeleteInstanceProfile", "iam:GetInstanceProfile",
+      "iam:AddRoleToInstanceProfile", "iam:RemoveRoleFromInstanceProfile", "iam:TagInstanceProfile",
+      "iam:PassRole",
+    ]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:instance-profile/${var.project}-*", "${local.role_prefix}-*"]
+  }
+  statement {
+    sid       = "ServiceLinkedRolesForLoadBalancerAndDatabase"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticloadbalancing.amazonaws.com", "rds.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "CreateRolesOnlyWithBoundary"
+    actions   = ["iam:CreateRole"]
+    resources = ["${local.role_prefix}-*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.boundary_arn]
+    }
+  }
+  # Separation of duties: this role must not be able to change the identities (or the ceiling)
+  # that govern CI. Those are changed by a human admin applying locally.
+  statement {
+    sid    = "CannotModifyCiIdentitiesOrBoundary"
+    effect = "Deny"
+    actions = [
+      "iam:UpdateAssumeRolePolicy", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy", "iam:DeleteRole", "iam:UpdateRole", "iam:TagRole", "iam:UntagRole",
+      "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion",
+      "iam:UpdateOpenIDConnectProviderThumbprint", "iam:DeleteOpenIDConnectProvider",
+      "iam:AddClientIDToOpenIDConnectProvider", "iam:RemoveClientIDFromOpenIDConnectProvider",
+    ]
+    resources = [local.ci_roles_arn, local.boundary_arn, aws_iam_openid_connect_provider.github.arn]
+  }
+  # The pipeline that BUILDS infrastructure must never be able to READ the secrets it provisions.
+  statement {
+    sid       = "ApplyCannotReadSecretValues"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue"]
+    resources = ["*"]
+  }
+  statement {
+    sid    = "CannotTamperWithStateOrLogBuckets"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucket", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketVersioning",
+      "s3:PutEncryptionConfiguration", "s3:PutBucketPublicAccessBlock", "s3:PutBucketLogging",
+      "s3:PutLifecycleConfiguration",
+    ]
+    resources = [local.state_arn, local.logs_arn]
+  }
+  statement {
+    sid       = "CannotDestroyStateHistoryOrLogs"
+    effect    = "Deny"
+    actions   = ["s3:DeleteObjectVersion", "s3:PutBucketObjectLockConfiguration"]
+    resources = ["${local.state_arn}/*", "${local.logs_arn}/*"]
+  }
+  statement {
+    sid       = "CannotModifyLogObjects"
+    effect    = "Deny"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${local.logs_arn}/*"]
+  }
+  statement {
+    sid       = "CannotTamperWithStateKey"
+    effect    = "Deny"
+    actions   = ["kms:ScheduleKeyDeletion", "kms:PutKeyPolicy", "kms:DisableKey", "kms:DisableKeyRotation", "kms:CreateGrant"]
+    resources = [var.state_kms_key_arn]
+  }
+}
+
+module "ci_apply" {
+  source                   = "../modules/github-oidc-role"
+  name                     = "${var.project}-ci-apply"
+  oidc_provider_arn        = aws_iam_openid_connect_provider.github.arn
+  allowed_subs             = ["repo:${local.repo}:environment:infra-prod"]
+  policy_json              = data.aws_iam_policy_document.ci_apply.json
+  permissions_boundary_arn = aws_iam_policy.boundary.arn
+}
+
+# ---- 4. DEPLOY roles: one per environment. Can only (a) run THIS environment's deploy/rollback
+# document on THIS environment's tagged instance, (b) read signatures from ECR, (c) read the ALB name. ----
+data "aws_iam_policy_document" "ci_deploy" {
+  for_each = var.environments
+
+  statement {
+    sid     = "RunOnlyThisEnvironmentsDocuments"
+    actions = ["ssm:SendCommand"]
+    resources = [
+      "arn:${local.partition}:ssm:${var.region}:${local.account_id}:document/${var.project}-${each.key}-deploy",
+      "arn:${local.partition}:ssm:${var.region}:${local.account_id}:document/${var.project}-${each.key}-rollback",
+    ]
+  }
+  statement {
+    sid       = "OnlyOnInstancesTaggedForThisEnvironment"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:instance/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Environment"
+      values   = [each.key]
+    }
+  }
+  statement {
+    sid       = "WatchCommandProgress"
+    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations", "ssm:ListCommands"]
+    resources = ["*"] # these calls do not support resource-level permissions
+  }
+  statement {
+    sid       = "ReadLoadBalancerNameForSmokeTest"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:${local.partition}:ssm:${var.region}:${local.account_id}:parameter/${var.project}/${each.key}/deploy/alb_dns"]
+  }
+  statement {
+    sid       = "EcrLoginToken"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "ReadImageAndSignaturesOnly"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+    resources = [aws_ecr_repository.app.arn]
+  }
+}
+
+module "ci_deploy" {
+  source                   = "../modules/github-oidc-role"
+  for_each                 = var.environments
+  name                     = "${var.project}-ci-deploy-${each.key}"
+  oidc_provider_arn        = aws_iam_openid_connect_provider.github.arn
+  allowed_subs             = ["repo:${local.repo}:environment:${each.key}"]
+  policy_json              = data.aws_iam_policy_document.ci_deploy[each.key].json
+  permissions_boundary_arn = aws_iam_policy.boundary.arn
+}
