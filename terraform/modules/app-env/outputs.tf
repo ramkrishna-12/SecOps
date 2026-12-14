@@ -1,0 +1,9 @@
+output "alb_dns_name" { value = aws_lb.this.dns_name }
+output "instance_id" { value = aws_instance.app.id }
+output "deploy_document_name" { value = aws_ssm_document.deploy.name }
+output "rollback_document_name" { value = aws_ssm_document.rollback.name }
+output "app_secret_arn" { value = aws_secretsmanager_secret.app.arn }
+output "app_secret_name" { value = aws_secretsmanager_secret.app.name }
+output "db_endpoint" { value = aws_db_instance.this.endpoint }
+output "restore_verify_document_name" { value = aws_ssm_document.restore_verify.name }
+output "refresh_document_name" { value = aws_ssm_document.refresh.name }
