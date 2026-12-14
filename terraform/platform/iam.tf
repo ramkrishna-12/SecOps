@@ -92,6 +92,7 @@ resource "aws_iam_policy" "boundary" {
   name   = local.boundary_name
   policy = data.aws_iam_policy_document.boundary.json
 }
+
 # ---------------------------------------------------------------------------
 # GitHub OIDC: no long-lived AWS keys anywhere (spec 5.3).
 # ---------------------------------------------------------------------------
