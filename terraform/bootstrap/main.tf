@@ -23,3 +23,14 @@ data "aws_iam_policy_document" "state_kms" {
     }
   }
 }
+resource "aws_kms_key" "state" {
+  description             = "${var.project} terraform state"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.state_kms.json
+}
+
+resource "aws_kms_alias" "state" {
+  name          = "alias/${var.project}-tfstate"
+  target_key_id = aws_kms_key.state.key_id
+}
