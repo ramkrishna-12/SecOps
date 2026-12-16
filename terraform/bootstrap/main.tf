@@ -34,3 +34,20 @@ resource "aws_kms_alias" "state" {
   name          = "alias/${var.project}-tfstate"
   target_key_id = aws_kms_key.state.key_id
 }
+
+# ---- access-log bucket -------------------------------------------------------
+resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_145: S3 server-access-log delivery only supports SSE-S3, not SSE-KMS (EX-002)
+  #checkov:skip=CKV_AWS_18: this IS the log destination bucket; logging a log bucket recurses (EX-002)
+  #checkov:skip=CKV_AWS_144: cross-region replication not required for demo-scale logs (EX-002)
+  #checkov:skip=CKV2_AWS_62: event notifications not needed on the log bucket (EX-002)
+  bucket = local.logs_name
+}
+
+resource "aws_s3_bucket_public_access_block" "logs" {
+  bucket                  = aws_s3_bucket.logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
