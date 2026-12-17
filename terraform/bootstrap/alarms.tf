@@ -126,3 +126,41 @@ locals {
     local.pattern_filters,
   )
 }
+
+resource "aws_cloudwatch_log_metric_filter" "trail" {
+  for_each       = local.trail_filters
+  name           = "${var.project}-${each.key}"
+  log_group_name = aws_cloudwatch_log_group.trail.name
+  pattern        = each.value.pattern
+
+  metric_transformation {
+    name          = each.key
+    namespace     = "${var.project}/Security"
+    value         = "1"
+    default_value = "0"
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(each.value.pattern) <= 1024
+      error_message = "Filter pattern for ${each.key} exceeds CloudWatch's 1024-character limit; split it."
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "trail" {
+  for_each            = local.trail_filters
+  alarm_name          = "${var.project}-${each.key}"
+  alarm_description   = "${each.value.description}. Runbook: docs/runbooks/alert-response.md#${each.key}"
+  namespace           = "${var.project}/Security"
+  metric_name         = each.key
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = each.value.threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  actions_enabled     = true
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  depends_on          = [aws_cloudwatch_log_metric_filter.trail]
+}
