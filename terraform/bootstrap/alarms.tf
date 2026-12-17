@@ -67,3 +67,62 @@ locals {
       ]
     }
   }
+
+  # Alarms with a hand-written filter pattern.
+  pattern_filters = {
+    unauthorized-api-calls = {
+      description = "Repeated AccessDenied / UnauthorizedOperation (probing for permissions)"
+      threshold   = 10
+      pattern     = "{ ($.errorCode = \"*UnauthorizedOperation\") || ($.errorCode = \"AccessDenied*\") }"
+    }
+    console-login-without-mfa = {
+      description = "Console sign-in by an IAM user without MFA"
+      threshold   = 1
+      pattern     = "{ ($.eventName = \"ConsoleLogin\") && ($.additionalEventData.MFAUsed != \"Yes\") && ($.userIdentity.type = \"IAMUser\") && ($.responseElements.ConsoleLogin = \"Success\") }"
+    }
+    root-account-usage = {
+      description = "The root account was used (it must not be used for daily operations)"
+      threshold   = 1
+      pattern     = "{ $.userIdentity.type = \"Root\" && $.userIdentity.invokedBy NOT EXISTS && $.eventType != \"AwsServiceEvent\" }"
+    }
+    unexpected-compute-creation = {
+      description = "EC2 instance launched by anything other than the approved apply role"
+      threshold   = 1
+      pattern     = "{ ($.eventName = RunInstances) && ($.userIdentity.arn != \"*:assumed-role/${var.project}-ci-apply/*\") }"
+    }
+    compute-in-unapproved-region = {
+      description = "EC2 launched outside ${var.region} (classic cryptomining pattern)"
+      threshold   = 1
+      pattern     = "{ ($.eventName = RunInstances) && ($.awsRegion != \"${var.region}\") }"
+    }
+    unexpected-secret-read = {
+      description = "A secret value was read by someone other than an application instance role (human reads are legitimate but must be audited)"
+      threshold   = 1
+      pattern     = "{ ($.eventSource = \"secretsmanager.amazonaws.com\") && ($.eventName = GetSecretValue) && ($.userIdentity.arn != \"*:assumed-role/${var.project}-*-app/*\") }"
+    }
+    secret-access-denied = {
+      description = "An identity was DENIED access to a secret (attempted credential theft?)"
+      threshold   = 1
+      pattern     = "{ ($.eventSource = \"secretsmanager.amazonaws.com\") && ($.errorCode = \"AccessDenied*\") }"
+    }
+    unauthorized-deployment = {
+      description = "SSM SendCommand by anything other than a pipeline deploy role (deployment outside the approved workflow)"
+      threshold   = 1
+      pattern     = "{ ($.eventSource = \"ssm.amazonaws.com\") && ($.eventName = SendCommand) && ($.userIdentity.arn != \"*:assumed-role/${var.project}-ci-deploy-*/*\") }"
+    }
+    public-security-group-ingress = {
+      description = "A security group rule opened to 0.0.0.0/0 or ::/0 (the ALB's 443/80 rules trigger this once at build time)"
+      threshold   = 1
+      pattern     = "{ ($.eventName = \"AuthorizeSecurityGroupIngress\") && (($.requestParameters.ipPermissions.items[*].ipRanges.items[*].cidrIp = \"0.0.0.0/0\") || ($.requestParameters.ipPermissions.items[*].ipv6Ranges.items[*].cidrIpv6 = \"::/0\")) }"
+    }
+  }
+
+  trail_filters = merge(
+    { for k, v in local.event_groups : k => {
+      description = v.description
+      threshold   = v.threshold
+      pattern     = "{ ${join(" || ", [for e in v.events : "($.eventName = ${e})"])} }"
+    } },
+    local.pattern_filters,
+  )
+}
