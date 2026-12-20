@@ -214,3 +214,52 @@ data "aws_iam_policy_document" "trail_bucket" {
     }
   }
 }
+
+resource "aws_s3_bucket_policy" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  policy = data.aws_iam_policy_document.trail_bucket.json
+  depends_on = [
+    aws_s3_bucket_public_access_block.trail,
+    aws_s3_bucket_ownership_controls.trail,
+  ]
+}
+
+# ---- CloudTrail -> CloudWatch Logs (where the alarms are evaluated) ---------------------------------
+resource "aws_cloudwatch_log_group" "trail" {
+  name              = "/${var.project}/cloudtrail"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = aws_kms_key.security.arn
+}
+
+data "aws_iam_policy_document" "trail_logs_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "trail_logs" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.trail.arn}:log-stream:*"]
+  }
+}
+
+resource "aws_iam_role" "trail_logs" {
+  name               = "${var.project}-cloudtrail-to-logs"
+  assume_role_policy = data.aws_iam_policy_document.trail_logs_trust.json
+}
+
+resource "aws_iam_role_policy" "trail_logs" {
+  name   = "write-trail-logs"
+  role   = aws_iam_role.trail_logs.id
+  policy = data.aws_iam_policy_document.trail_logs.json
+}
