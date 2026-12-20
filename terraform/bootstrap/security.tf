@@ -263,3 +263,27 @@ resource "aws_iam_role_policy" "trail_logs" {
   role   = aws_iam_role.trail_logs.id
   policy = data.aws_iam_policy_document.trail_logs.json
 }
+
+resource "aws_cloudtrail" "main" {
+  #checkov:skip=CKV_AWS_252: an SNS notification per delivered log file would be spam; alarms are evaluated from the CloudWatch Logs copy instead (EX-005)
+  name                          = local.trail_name
+  s3_bucket_name                = aws_s3_bucket.trail.id
+  is_multi_region_trail         = true
+  include_global_service_events = true
+  enable_log_file_validation    = true
+  kms_key_id                    = aws_kms_key.security.arn
+  cloud_watch_logs_group_arn    = "${aws_cloudwatch_log_group.trail.arn}:*"
+  cloud_watch_logs_role_arn     = aws_iam_role.trail_logs.arn
+
+  event_selector {
+    read_write_type           = "All"
+    include_management_events = true
+    # Data events on the Terraform state bucket: every read/write of state is evidence.
+    data_resource {
+      type   = "AWS::S3::Object"
+      values = ["${aws_s3_bucket.state.arn}/"]
+    }
+  }
+
+  depends_on = [aws_s3_bucket_policy.trail, aws_iam_role_policy.trail_logs]
+}
