@@ -73,3 +73,31 @@ resource "aws_backup_vault_notifications" "main" {
   backup_vault_events = ["BACKUP_JOB_FAILED", "RESTORE_JOB_FAILED", "COPY_JOB_FAILED"]
   depends_on          = [aws_sns_topic_policy.alerts]
 }
+
+resource "aws_backup_plan" "daily" {
+  #checkov:skip=CKV_AWS_166: cross-region copy not required at demo scale; the vault is KMS-encrypted and deletion needs MFA (EX-005)
+  name = "${var.project}-daily"
+  rule {
+    rule_name                = "daily-35-days"
+    target_vault_name        = aws_backup_vault.main.name
+    schedule                 = "cron(0 20 * * ? *)" # 01:30 IST
+    start_window             = 60
+    completion_window        = 240
+    enable_continuous_backup = false
+    lifecycle {
+      delete_after = 35
+    }
+  }
+}
+
+# Anything tagged Backup=daily (the RDS instances carry it) is protected automatically.
+resource "aws_backup_selection" "tagged" {
+  name         = "tagged-backup-daily"
+  iam_role_arn = aws_iam_role.backup.arn
+  plan_id      = aws_backup_plan.daily.id
+  selection_tag {
+    type  = "STRINGEQUALS"
+    key   = "Backup"
+    value = "daily"
+  }
+}
