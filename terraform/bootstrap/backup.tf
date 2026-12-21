@@ -61,3 +61,15 @@ data "aws_iam_policy_document" "vault" {
     }
   }
 }
+
+resource "aws_backup_vault_policy" "main" {
+  backup_vault_name = aws_backup_vault.main.name
+  policy            = data.aws_iam_policy_document.vault.json
+}
+
+resource "aws_backup_vault_notifications" "main" {
+  backup_vault_name   = aws_backup_vault.main.name
+  sns_topic_arn       = aws_sns_topic.alerts.arn
+  backup_vault_events = ["BACKUP_JOB_FAILED", "RESTORE_JOB_FAILED", "COPY_JOB_FAILED"]
+  depends_on          = [aws_sns_topic_policy.alerts]
+}
