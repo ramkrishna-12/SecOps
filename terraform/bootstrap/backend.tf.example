@@ -1,0 +1,14 @@
+# AFTER the first apply, move this stack's state into the encrypted bucket it created:
+#   cp backend.tf.example backend.tf   # fill in the bucket/kms values from `terraform output`
+#   terraform init -migrate-state
+# (Separate key from platform/, so the CI roles - which only see platform/ - can never read or change it.)
+terraform {
+  backend "s3" {
+    bucket       = "<state_bucket>"
+    key          = "bootstrap/terraform.tfstate"
+    region       = "<region>"
+    kms_key_id   = "<state_kms_key_arn>"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
