@@ -40,3 +40,83 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+q() { aws rds describe-db-instances --region "$region" --db-instance-identifier "$1" --query "$2" --output text; }
+
+subnet_group="$(q "$src" 'DBInstances[0].DBSubnetGroup.DBSubnetGroupName')"
+read -r -a sg_ids <<< "$(q "$src" 'DBInstances[0].VpcSecurityGroups[].VpcSecurityGroupId')"
+instance_class="$(q "$src" 'DBInstances[0].DBInstanceClass')"
+parameter_group="$(q "$src" 'DBInstances[0].DBParameterGroups[0].DBParameterGroupName')"
+
+common=(--region "$region" --target-db-instance-identifier "$target" --db-instance-class "$instance_class"
+  --db-subnet-group-name "$subnet_group" --vpc-security-group-ids "${sg_ids[@]}" --db-parameter-group-name "$parameter_group"
+  --no-publicly-accessible --no-multi-az --no-deletion-protection --tags "Key=purpose,Value=restore-test")
+
+echo "== restore test: ${src} -> ${target} (${mode})"
+if [ "$mode" = pitr ]; then
+  data_point="$(q "$src" 'DBInstances[0].LatestRestorableTime')"
+  start="$(date +%s)"
+  aws rds restore-db-instance-to-point-in-time "${common[@]}" --source-db-instance-identifier "$src" \
+    --use-latest-restorable-time > /dev/null
+else
+  # shellcheck disable=SC2016  # the backticks are JMESPath string literals, not shell substitution
+  data_point="$(aws rds describe-db-snapshots --region "$region" --db-instance-identifier "$src" \
+    --query 'sort_by(DBSnapshots[?Status==`available`], &SnapshotCreateTime)[-1].SnapshotCreateTime' --output text)"
+  # shellcheck disable=SC2016
+  snapshot_id="$(aws rds describe-db-snapshots --region "$region" --db-instance-identifier "$src" \
+    --query 'sort_by(DBSnapshots[?Status==`available`], &SnapshotCreateTime)[-1].DBSnapshotIdentifier' --output text)"
+  start="$(date +%s)"
+  aws rds restore-db-instance-from-db-snapshot "${common[@]}" --db-snapshot-identifier "$snapshot_id" > /dev/null
+fi
+created=1
+data_epoch="$(date -u -d "$data_point" +%s)"
+
+echo "waiting for the restored instance to become available..."
+aws rds wait db-instance-available --region "$region" --db-instance-identifier "$target"
+infra_ready="$(date +%s)"
+endpoint="$(q "$target" 'DBInstances[0].Endpoint.Address')"
+
+echo "== verifying the copy through the application host (${endpoint})"
+verify_ok=1
+set +e
+verify_out="$(AWS_REGION="$region" SSM_PARAMETERS="RestoreHost=${endpoint}" COMMENT="restore-test ${stamp}" \
+  "$here/ssm-run-and-wait.sh" "${project}-${env_name}-restore-verify" "$env_name" 2>&1)"
+verify_rc=$?
+set -e
+echo "$verify_out"
+[ "$verify_rc" = 0 ] || verify_ok=0
+verified="$(date +%s)"
+
+counts="$(printf '%s\n' "$verify_out" | sed -n 's/^.*RESTORE-VERIFY //p' | head -1)"
+rto_infra=$((infra_ready - start))
+rto_total=$((verified - start))
+rpo_seconds=$((start - data_epoch))
+
+result=PASS
+[ "$verify_ok" = 1 ] || result="FAIL (data verification failed)"
+if [ "$rto_total" -gt "$rto_target" ]; then result="FAIL (RTO ${rto_total}s > target ${rto_target}s)"; fi
+if [ "$rpo_seconds" -gt "$rpo_target" ]; then result="FAIL (RPO ${rpo_seconds}s > target ${rpo_target}s)"; fi
+
+mkdir -p "$evidence_dir"
+report="${evidence_dir}/restore-test-${env_name}-${stamp}.md"
+cat > "$report" <<REPORT
+# Restore test - ${env_name} - ${stamp}
+
+| Item | Value |
+|---|---|
+| Source instance | \`${src}\` |
+| Mode | ${mode} |
+| Temporary instance | \`${target}\` (deleted afterwards) |
+| Newest recoverable data | $(date -u -d "@${data_epoch}" +%Y-%m-%dT%H:%M:%SZ) |
+| **RPO observed** (age of newest recoverable data when the restore started) | **${rpo_seconds} s** (target ${rpo_target} s) |
+| **RTO observed - database available** | **${rto_infra} s** |
+| **RTO observed - restored AND verified readable** | **${rto_total} s** (target ${rto_target} s) |
+| Verification output | \`${counts:-none}\` |
+| **Result** | **${result}** |
+
+Executed by: $(aws sts get-caller-identity --query Arn --output text 2>/dev/null || echo unknown)
+Note: RTO here covers the database only; a full-environment rebuild is timed separately (docs/disaster-recovery.md, drill B).
+REPORT
+echo "evidence written: ${report}"
+echo "RESULT: ${result}"
+[ "$result" = PASS ]
